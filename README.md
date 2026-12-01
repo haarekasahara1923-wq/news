@@ -1,36 +1,60 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Goonj News Studio
 
-## Getting Started
+Single-channel newsroom editor and reporter portal for **Goonj** (YouTube, Instagram, Facebook).
 
-First, run the development server:
+## Stack
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+- **Framework**: Next.js 16 (App Router, TypeScript strict)
+- **Styling**: Tailwind CSS v4 + Goonj Blue/Orange design tokens (light & dark, Hindi + English)
+- **Database**: Neon PostgreSQL + Drizzle ORM
+- **Auth**: Auth.js (NextAuth v5) — Mobile + Password credentials, role-based access (`admin` / `reporter`), instant session revocation via `sessionVersion`
+- **Cache & Rate Limiting**: Upstash Redis
+- **Media**: Cloudinary (direct signed uploads, chunked large uploads, H.264/AAC derivatives, private reporter ID docs)
+- **Rendering**: Remotion + `@remotion/player` + `@remotion/vercel` (Vercel Sandbox) + Vercel Blob (temp output, copied to Cloudinary and deleted)
+- **AI**: Google Gemini (`gemini-3.8-flash`), Groq (`openai/gpt-oss-120b`, `whisper-large-v3`), fal.ai precision models (`topaz/sharpen/image`, `topaz/upscale/image/precision`, `topaz/upscale/video/precision`, `fal-ai/deepfilternet3`)
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Local Setup
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. Copy `.env.example` to `.env.local` and fill in all values.
+2. Install dependencies:
+   ```bash
+   npm install
+   ```
+3. Push schema to Neon & seed initial Admin + default Goonj branding:
+   ```bash
+   npm run db:push
+   npm run db:seed
+   ```
+4. Link Vercel for local Sandbox testing (`VERCEL_OIDC_TOKEN` refreshes every 12h):
+   ```bash
+   vercel link
+   vercel env pull .env.local
+   ```
+5. Start the dev server:
+   ```bash
+   npm run dev
+   ```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Scripts
 
-## Learn More
+- `npm run dev` — Start local Next.js dev server
+- `npm run build` — Production build
+- `npm run lint` — ESLint check
+- `npm run typecheck` — TypeScript `--noEmit` check
+- `npm run test` — Run Vitest test suite
+- `npm run db:generate` — Generate Drizzle SQL migrations
+- `npm run db:migrate` — Apply Drizzle migrations
+- `npm run db:push` — Push schema directly to Neon
+- `npm run db:seed` — Seed initial Admin & default Goonj brand settings
 
-To learn more about Next.js, take a look at the following resources:
+## Production Deploy Checklist (Vercel)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. **Neon PostgreSQL**: Run `npm run db:migrate` (or `db:push`) and `npm run db:seed` against production `DATABASE_URL`.
+2. **Environment Variables**: Configure all keys from `.env.example` in Vercel Project Settings (`AUTH_SECRET`, `AUTH_URL`, `NEXT_PUBLIC_APP_URL`, `CLOUDINARY_*`, `UPSTASH_REDIS_*`, `BLOB_READ_WRITE_TOKEN`, `CRON_SECRET`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `FAL_KEY`).
+3. **Vercel Sandbox**: `VERCEL_OIDC_TOKEN` is injected automatically in Vercel production.
+4. **Vercel Cron**: `vercel.json` schedules `/api/render/reconcile` every 10 minutes to reconcile stuck render jobs and clean up orphaned blobs.
+5. **First Login**: Sign in with `ADMIN_MOBILE` / `ADMIN_PASSWORD` and complete the forced password change.
+6. **PWA Testing**:
+   - **Android Chrome**: Install PWA → Share from WhatsApp directly to **Goonj** (`/admin/quick-add?shared=1`).
+   - **iPhone Safari**: Add to Home Screen → use gallery upload in Quick Add / Reporter Portal.
+   - **Desktop**: Install PWA from address bar and test 3-panel Editor (`/editor/[projectId]`).

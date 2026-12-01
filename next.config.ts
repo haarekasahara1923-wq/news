@@ -1,9 +1,15 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  serverExternalPackages: [
+    "remotion",
+    "@remotion/bundler",
+    "@remotion/renderer",
+    "@remotion/vercel",
+    "@vercel/sandbox",
+  ],
   turbopack: {
     rules: {
       "*.css": {

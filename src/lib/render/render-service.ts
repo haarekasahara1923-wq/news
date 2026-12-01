@@ -1,0 +1,314 @@
+import path from "path";
+import os from "os";
+import fs from "fs";
+import { eq } from "drizzle-orm";
+import { del } from "@vercel/blob";
+import {
+  addBundleToSandbox,
+  createSandbox,
+  getRenderProgress,
+  renderMediaOnVercel,
+  renderStillOnVercel,
+  uploadToVercelBlob,
+} from "@remotion/vercel";
+import { bundle } from "@remotion/bundler";
+import { getDb, notifications, renderExports, renderJobs } from "@/db";
+import { configureCloudinary } from "@/lib/cloudinary";
+import { getServerEnv } from "@/lib/env";
+import { getDimensions, type AspectRatio } from "@/remotion/types";
+
+let cachedBundleDir: string | null = null;
+
+async function getRemotionBundleDir(): Promise<string> {
+  if (cachedBundleDir && fs.existsSync(/*turbopackIgnore: true*/ cachedBundleDir)) {
+    return cachedBundleDir;
+  }
+  const outDir = path.join(os.tmpdir(), "goonj-remotion-bundle");
+  const entryPoint = path.join(process.cwd(), "src", "remotion", "index.ts");
+  cachedBundleDir = await bundle({
+    entryPoint,
+    outDir,
+  });
+  return cachedBundleDir;
+}
+
+export function buildExportFileName(
+  slug: string,
+  ratio: string,
+  format: string
+): string {
+  const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  const cleanSlug = slug
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 40) || "news";
+  const cleanRatio = ratio.replace(":", "x");
+  return `goonj_${dateStr}_${cleanSlug}_${cleanRatio}.${format}`;
+}
+
+export async function transferBlobToCloudinaryAndCleanup(options: {
+  jobId: string;
+  blobUrl: string;
+  bytes?: number;
+}) {
+  const db = getDb();
+  const env = getServerEnv();
+  const [job] = await db
+    .select()
+    .from(renderJobs)
+    .where(eq(renderJobs.id, options.jobId))
+    .limit(1);
+
+  if (!job) throw new Error("Render job not found");
+
+  await db
+    .update(renderJobs)
+    .set({
+      status: "uploading",
+      progress: 92,
+      blobUrl: options.blobUrl,
+      updatedAt: new Date(),
+    })
+    .where(eq(renderJobs.id, job.id));
+
+  const { cloudinary } = configureCloudinary();
+  const resourceType = job.kind === "video" ? "video" : "image";
+  const folder = `${env.CLOUDINARY_FOLDER}/exports/${job.id}`;
+
+  const uploadRes = await cloudinary.uploader.upload(options.blobUrl, {
+    folder,
+    resource_type: resourceType,
+    public_id: `render_${job.id.slice(0, 8)}`,
+    overwrite: true,
+  });
+
+  if (!uploadRes?.secure_url) {
+    throw new Error("Cloudinary upload verification failed");
+  }
+
+  // Delete temporary Vercel Blob after Cloudinary copy is verified
+  if (env.BLOB_READ_WRITE_TOKEN) {
+    try {
+      await del(options.blobUrl, { token: env.BLOB_READ_WRITE_TOKEN });
+    } catch (err) {
+      console.warn("Failed to delete temp Vercel Blob:", err);
+    }
+  }
+
+  const dims = getDimensions(job.aspectRatio as AspectRatio);
+  const slug = String(job.inputPropsJson?.headline ?? job.compositionId);
+  const fileName = buildExportFileName(slug, job.aspectRatio, job.format);
+
+  const [exportRow] = await db
+    .insert(renderExports)
+    .values({
+      renderJobId: job.id,
+      projectId: job.projectId,
+      fileName,
+      format: job.format,
+      cloudinaryPublicId: uploadRes.public_id,
+      downloadUrl: uploadRes.secure_url,
+      bytes: uploadRes.bytes ?? options.bytes ?? null,
+      width: uploadRes.width ?? dims.width,
+      height: uploadRes.height ?? dims.height,
+      durationSec:
+        typeof uploadRes.duration === "number"
+          ? String(uploadRes.duration)
+          : null,
+    })
+    .returning();
+
+  await db
+    .update(renderJobs)
+    .set({
+      status: "done",
+      progress: 100,
+      blobUrl: null,
+      finishedAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .where(eq(renderJobs.id, job.id));
+
+  if (job.createdBy) {
+    await db.insert(notifications).values({
+      userId: job.createdBy,
+      type: "render_done",
+      title: "Render Complete",
+      body: `${fileName} is ready to download.`,
+      linkUrl: "/admin/flyer-studio",
+    });
+  }
+
+  return exportRow;
+}
+
+export async function startSandboxRender(jobId: string) {
+  const db = getDb();
+  const env = getServerEnv();
+  if (!env.BLOB_READ_WRITE_TOKEN) {
+    throw new Error("BLOB_READ_WRITE_TOKEN is required for Vercel Sandbox renders");
+  }
+
+  const [job] = await db
+    .select()
+    .from(renderJobs)
+    .where(eq(renderJobs.id, jobId))
+    .limit(1);
+
+  if (!job) throw new Error("Render job not found");
+  if (job.status === "cancelled") return;
+
+  await db
+    .update(renderJobs)
+    .set({
+      status: "rendering",
+      progress: 10,
+      startedAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .where(eq(renderJobs.id, job.id));
+
+  try {
+    const bundleDir = await getRemotionBundleDir();
+    const sandbox = await createSandbox({
+      onProgress: async ({ progress }) => {
+        const pct = Math.min(25, 10 + Math.round(progress * 15));
+        await db
+          .update(renderJobs)
+          .set({ progress: pct, updatedAt: new Date() })
+          .where(eq(renderJobs.id, job.id));
+      },
+    });
+
+    await addBundleToSandbox({ sandbox, bundleDir });
+
+    const blobPath = `tmp-renders/${job.id}.${job.format}`;
+    const inputProps = job.inputPropsJson ?? {};
+
+    if (job.kind === "video") {
+      const { sandboxId, cmdId } = await renderMediaOnVercel({
+        sandbox,
+        compositionId: job.compositionId,
+        inputProps,
+        codec: "h264",
+        audioCodec: "aac",
+        detached: true,
+        vercelBlob: {
+          blobPath,
+          blobToken: env.BLOB_READ_WRITE_TOKEN,
+          access: "public",
+        },
+      });
+
+      await db
+        .update(renderJobs)
+        .set({
+          sandboxId,
+          renderId: cmdId,
+          progress: 30,
+          updatedAt: new Date(),
+        })
+        .where(eq(renderJobs.id, job.id));
+    } else {
+      const imageFormat = job.format === "jpg" ? "jpeg" : "png";
+      const { sandboxFilePath, contentType } = await renderStillOnVercel({
+        sandbox,
+        compositionId: job.compositionId,
+        inputProps,
+        imageFormat,
+      });
+
+      const blob = await uploadToVercelBlob({
+        sandbox,
+        sandboxFilePath,
+        blobPath,
+        contentType,
+        blobToken: env.BLOB_READ_WRITE_TOKEN,
+        access: "public",
+      });
+
+      await transferBlobToCloudinaryAndCleanup({
+        jobId: job.id,
+        blobUrl: blob.url,
+        bytes: blob.size,
+      });
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Sandbox render failed";
+    await db
+      .update(renderJobs)
+      .set({
+        status: "failed",
+        errorMessage: message,
+        finishedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(renderJobs.id, job.id));
+    throw err;
+  }
+}
+
+export async function pollAndUpdateRenderJob(jobId: string) {
+  const db = getDb();
+  const [job] = await db
+    .select()
+    .from(renderJobs)
+    .where(eq(renderJobs.id, jobId))
+    .limit(1);
+
+  if (!job) return null;
+  if (job.status !== "rendering" || !job.sandboxId || !job.renderId) {
+    return job;
+  }
+
+  const progress = await getRenderProgress({
+    sandboxId: job.sandboxId,
+    cmdId: job.renderId,
+  });
+
+  if (progress.stage === "done") {
+    await transferBlobToCloudinaryAndCleanup({
+      jobId: job.id,
+      blobUrl: progress.url,
+      bytes: progress.size,
+    });
+  } else if (progress.stage === "error") {
+    await db
+      .update(renderJobs)
+      .set({
+        status: "failed",
+        errorMessage: progress.message,
+        finishedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(renderJobs.id, job.id));
+  } else if (progress.stage === "expired") {
+    await db
+      .update(renderJobs)
+      .set({
+        status: "failed",
+        errorMessage: "Vercel Sandbox expired before render completed",
+        finishedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(renderJobs.id, job.id));
+  } else {
+    const pct = Math.max(30, Math.min(90, Math.round(progress.overallProgress * 90)));
+    await db
+      .update(renderJobs)
+      .set({
+        status: progress.stage === "uploading" ? "uploading" : "rendering",
+        progress: pct,
+        updatedAt: new Date(),
+      })
+      .where(eq(renderJobs.id, job.id));
+  }
+
+  const [updated] = await db
+    .select()
+    .from(renderJobs)
+    .where(eq(renderJobs.id, job.id))
+    .limit(1);
+  return updated ?? job;
+}

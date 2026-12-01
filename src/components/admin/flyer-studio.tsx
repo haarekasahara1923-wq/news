@@ -1,0 +1,473 @@
+"use client";
+
+import { useState } from "react";
+import { Player } from "@remotion/player";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, Film, Image as ImageIcon, RefreshCw, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { FlyerTemplate } from "@/remotion/flyer/FlyerTemplate";
+import { V1BreakingNews } from "@/remotion/video/V1BreakingNews";
+import {
+  DEFAULT_BRAND_PROPS,
+  FLYER_CATALOG,
+  getDimensions,
+  type AspectRatio,
+  type FlyerCode,
+} from "@/remotion/types";
+
+interface RenderJobRow {
+  id: string;
+  compositionId: string;
+  kind: string;
+  aspectRatio: string;
+  format: string;
+  status: "queued" | "rendering" | "uploading" | "done" | "failed" | "cancelled";
+  progress: number;
+  errorMessage: string | null;
+  export: {
+    fileName: string;
+    downloadUrl: string;
+  } | null;
+}
+
+export function FlyerStudio() {
+  const queryClient = useQueryClient();
+  const [mode, setMode] = useState<"flyer" | "video_v1">("flyer");
+  const [templateCode, setTemplateCode] = useState<FlyerCode>("F1");
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>("1:1");
+  const [format, setFormat] = useState<"png" | "jpg">("png");
+  const [headline, setHeadline] = useState(
+    "जयपुर में भारी बारिश के बाद कई इलाकों में जलभराव, प्रशासन अलर्ट पर"
+  );
+  const [subheadline, setSubheadline] = useState(
+    "निचले इलाकों से लोगों को सुरक्षित स्थानों पर पहुंचाया गया"
+  );
+  const [pointsText, setPointsText] = useState(
+    "मुख्य मार्गों पर यातायात प्रभावित\nराहत और बचाव दल तैनात\nहेल्पलाइन नंबर जारी किए गए"
+  );
+  const [location, setLocation] = useState("जयपुर");
+  const [reporterName, setReporterName] = useState("गूंज डेस्क");
+  const [imageUrl, setImageUrl] = useState("");
+  const [videoUrl, setVideoUrl] = useState("");
+  const [voiceoverUrl, setVoiceoverUrl] = useState("");
+  const [sponsorText, setSponsorText] = useState("");
+
+  const dims = getDimensions(aspectRatio);
+
+  const flyerProps = {
+    templateCode,
+    aspectRatio,
+    headline,
+    subheadline,
+    points: pointsText.split("\n").filter(Boolean),
+    location,
+    dateText: new Date().toLocaleDateString("hi-IN"),
+    reporterName,
+    showReporterCredit: true,
+    imageUrl: imageUrl || undefined,
+    fitMode: "fit" as const,
+    mediaLabel: "none" as const,
+    sponsorText: sponsorText || undefined,
+    brand: DEFAULT_BRAND_PROPS,
+  };
+
+  const videoProps = {
+    aspectRatio: aspectRatio === "4:5" ? ("9:16" as const) : aspectRatio,
+    headline,
+    tickerText: `${subheadline} • गूंज न्यूज़ पर सबसे तेज़ और विश्वसनीय ख़बरें`,
+    location,
+    dateText: new Date().toLocaleDateString("hi-IN"),
+    reporterName,
+    showReporterCredit: true,
+    videoUrl: videoUrl || undefined,
+    imageUrl: imageUrl || undefined,
+    voiceoverUrl: voiceoverUrl || undefined,
+    brand: DEFAULT_BRAND_PROPS,
+  };
+
+  const { data: jobsData } = useQuery<{ jobs: RenderJobRow[] }>({
+    queryKey: ["render-jobs"],
+    queryFn: async () => {
+      const res = await fetch("/api/render");
+      if (!res.ok) throw new Error("Failed to load render queue");
+      return res.json();
+    },
+    refetchInterval: 4000,
+  });
+
+  const renderMutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/render", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          mode === "flyer"
+            ? {
+                compositionId: "GoonjFlyer",
+                kind: "flyer",
+                aspectRatio,
+                format,
+                inputProps: flyerProps,
+              }
+            : {
+                compositionId: "GoonjVideoV1",
+                kind: "video",
+                aspectRatio: videoProps.aspectRatio,
+                format: "mp4",
+                inputProps: videoProps,
+              }
+        ),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Failed to start render");
+      return json;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["render-jobs"] });
+    },
+  });
+
+  const jobActionMutation = useMutation({
+    mutationFn: async ({
+      jobId,
+      action,
+    }: {
+      jobId: string;
+      action: "cancel" | "retry";
+    }) => {
+      await fetch(`/api/render/${jobId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["render-jobs"] });
+    },
+  });
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-2xl font-bold tracking-tight">
+          Flyer Studio & Render Pipeline
+        </h1>
+        <div className="flex gap-2">
+          <Button
+            variant={mode === "flyer" ? "default" : "outline"}
+            onClick={() => setMode("flyer")}
+          >
+            <ImageIcon className="h-4 w-4" />
+            12 Flyers (F1–F12)
+          </Button>
+          <Button
+            variant={mode === "video_v1" ? "default" : "outline"}
+            onClick={() => {
+              setMode("video_v1");
+              if (aspectRatio === "4:5") setAspectRatio("9:16");
+            }}
+          >
+            <Film className="h-4 w-4" />
+            V1 Breaking Video
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-12">
+        <Card className="lg:col-span-5">
+          <CardHeader>
+            <CardTitle className="text-base">Template & Content</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {mode === "flyer" && (
+              <div className="space-y-1.5">
+                <Label>Flyer Template (F1–F12)</Label>
+                <select
+                  className="flex h-10 w-full rounded-lg border border-border bg-card px-3 py-2 text-sm"
+                  value={templateCode}
+                  onChange={(e) => setTemplateCode(e.target.value as FlyerCode)}
+                >
+                  {FLYER_CATALOG.map((f) => (
+                    <option key={f.code} value={f.code}>
+                      {f.code} — {f.name} ({f.nameHi})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Aspect Ratio</Label>
+                <select
+                  className="flex h-10 w-full rounded-lg border border-border bg-card px-3 py-2 text-sm"
+                  value={aspectRatio}
+                  onChange={(e) => setAspectRatio(e.target.value as AspectRatio)}
+                >
+                  <option value="1:1">1:1 (Square)</option>
+                  {mode === "flyer" && <option value="4:5">4:5 (Portrait)</option>}
+                  <option value="9:16">9:16 (Reels/Shorts)</option>
+                  {mode === "video_v1" && (
+                    <option value="16:9">16:9 (YouTube)</option>
+                  )}
+                </select>
+              </div>
+
+              {mode === "flyer" && (
+                <div className="space-y-1.5">
+                  <Label>Format</Label>
+                  <select
+                    className="flex h-10 w-full rounded-lg border border-border bg-card px-3 py-2 text-sm"
+                    value={format}
+                    onChange={(e) => setFormat(e.target.value as "png" | "jpg")}
+                  >
+                    <option value="png">PNG</option>
+                    <option value="jpg">JPG</option>
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Headline (Hindi / English)</Label>
+              <Textarea
+                rows={2}
+                value={headline}
+                onChange={(e) => setHeadline(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Subheadline / Ticker</Label>
+              <Input
+                value={subheadline}
+                onChange={(e) => setSubheadline(e.target.value)}
+              />
+            </div>
+
+            {mode === "flyer" && (
+              <div className="space-y-1.5">
+                <Label>Bullet Points (for F3 / F7 / F9)</Label>
+                <Textarea
+                  rows={3}
+                  value={pointsText}
+                  onChange={(e) => setPointsText(e.target.value)}
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Location</Label>
+                <Input
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Reporter Credit</Label>
+                <Input
+                  value={reporterName}
+                  onChange={(e) => setReporterName(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Image URL (Cloudinary)</Label>
+              <Input
+                placeholder="https://res.cloudinary.com/..."
+                value={imageUrl}
+                onChange={(e) => setImageUrl(e.target.value)}
+              />
+            </div>
+
+            {mode === "video_v1" && (
+              <>
+                <div className="space-y-1.5">
+                  <Label>Phone Video URL (H.264 MP4)</Label>
+                  <Input
+                    placeholder="https://res.cloudinary.com/..."
+                    value={videoUrl}
+                    onChange={(e) => setVideoUrl(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Voiceover Audio URL</Label>
+                  <Input
+                    placeholder="https://res.cloudinary.com/..."
+                    value={voiceoverUrl}
+                    onChange={(e) => setVoiceoverUrl(e.target.value)}
+                  />
+                </div>
+              </>
+            )}
+
+            {mode === "flyer" && (
+              <div className="space-y-1.5">
+                <Label>Sponsor Strip (Optional — labelled विज्ञापन)</Label>
+                <Input
+                  placeholder="Sponsor name..."
+                  value={sponsorText}
+                  onChange={(e) => setSponsorText(e.target.value)}
+                />
+              </div>
+            )}
+
+            {renderMutation.isError && (
+              <p className="text-xs text-destructive">
+                {(renderMutation.error as Error).message}
+              </p>
+            )}
+
+            <Button
+              type="button"
+              variant="accent"
+              className="w-full"
+              disabled={renderMutation.isPending}
+              onClick={() => renderMutation.mutate()}
+            >
+              {renderMutation.isPending
+                ? "Starting Sandbox Render..."
+                : `Render ${mode === "flyer" ? format.toUpperCase() : "MP4"} on Vercel Sandbox`}
+            </Button>
+          </CardContent>
+        </Card>
+
+        <div className="lg:col-span-7 space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">
+                Live Preview ({dims.width} × {dims.height})
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex justify-center bg-muted/30 p-4 rounded-b-xl">
+              <div className="w-full max-w-[420px] overflow-hidden rounded-xl border border-border shadow">
+                {mode === "flyer" ? (
+                  <Player
+                    component={FlyerTemplate}
+                    inputProps={flyerProps}
+                    durationInFrames={1}
+                    compositionWidth={dims.width}
+                    compositionHeight={dims.height}
+                    fps={30}
+                    style={{ width: "100%" }}
+                  />
+                ) : (
+                  <Player
+                    component={V1BreakingNews}
+                    inputProps={videoProps}
+                    durationInFrames={300}
+                    compositionWidth={
+                      getDimensions(videoProps.aspectRatio).width
+                    }
+                    compositionHeight={
+                      getDimensions(videoProps.aspectRatio).height
+                    }
+                    fps={30}
+                    controls
+                    style={{ width: "100%" }}
+                  />
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Render Queue</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {(jobsData?.jobs ?? []).length === 0 ? (
+                <p className="text-xs text-muted-foreground py-4 text-center">
+                  No render jobs yet.
+                </p>
+              ) : (
+                (jobsData?.jobs ?? []).map((job) => (
+                  <div
+                    key={job.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-xs"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Badge
+                          variant={
+                            job.status === "done"
+                              ? "success"
+                              : job.status === "failed"
+                                ? "destructive"
+                                : "default"
+                          }
+                        >
+                          {job.status.toUpperCase()} ({job.progress}%)
+                        </Badge>
+                        <span className="font-semibold">
+                          {job.compositionId} • {job.aspectRatio} •{" "}
+                          {job.format.toUpperCase()}
+                        </span>
+                      </div>
+                      {job.errorMessage && (
+                        <p className="text-destructive mt-1">{job.errorMessage}</p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {job.status === "done" && job.export && (
+                        <a
+                          href={job.export.downloadUrl}
+                          download={job.export.fileName}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          <Button size="sm" variant="default">
+                            <Download className="h-3.5 w-3.5" />
+                            Download
+                          </Button>
+                        </a>
+                      )}
+                      {(job.status === "queued" || job.status === "rendering") && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            jobActionMutation.mutate({
+                              jobId: job.id,
+                              action: "cancel",
+                            })
+                          }
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          Cancel
+                        </Button>
+                      )}
+                      {(job.status === "failed" || job.status === "cancelled") && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            jobActionMutation.mutate({
+                              jobId: job.id,
+                              action: "retry",
+                            })
+                          }
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          Retry
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
