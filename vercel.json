@@ -2,7 +2,7 @@
   "crons": [
     {
       "path": "/api/render/reconcile",
-      "schedule": "*/10 * * * *"
+      "schedule": "0 2 * * *"
     }
   ]
 }

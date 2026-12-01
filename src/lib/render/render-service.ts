@@ -1,7 +1,7 @@
 import path from "path";
 import os from "os";
 import fs from "fs";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, lt } from "drizzle-orm";
 import { del } from "@vercel/blob";
 import {
   addBundleToSandbox,
@@ -311,4 +311,50 @@ export async function pollAndUpdateRenderJob(jobId: string) {
     .where(eq(renderJobs.id, job.id))
     .limit(1);
   return updated ?? job;
+}
+
+/**
+ * Reconciles stuck render jobs older than 15 minutes and cleans up orphaned blobs.
+ */
+export async function reconcileStuckRenderJobs(): Promise<number> {
+  const db = getDb();
+  const staleCutoff = new Date(Date.now() - 15 * 60 * 1000);
+
+  const stuckJobs = await db
+    .select()
+    .from(renderJobs)
+    .where(
+      and(
+        inArray(renderJobs.status, ["queued", "rendering", "uploading"]),
+        lt(renderJobs.updatedAt, staleCutoff)
+      )
+    );
+
+  let reconciled = 0;
+  for (const job of stuckJobs) {
+    if (job.status === "rendering" && job.sandboxId && job.renderId) {
+      await pollAndUpdateRenderJob(job.id);
+    } else {
+      if (job.blobUrl && process.env.BLOB_READ_WRITE_TOKEN) {
+        try {
+          await del(job.blobUrl, { token: process.env.BLOB_READ_WRITE_TOKEN });
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+      await db
+        .update(renderJobs)
+        .set({
+          status: "failed",
+          errorMessage: "Reconciled: job timed out",
+          blobUrl: null,
+          finishedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(renderJobs.id, job.id));
+    }
+    reconciled += 1;
+  }
+
+  return reconciled;
 }

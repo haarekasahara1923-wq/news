@@ -52,7 +52,7 @@ Single-channel newsroom editor and reporter portal for **Goonj** (YouTube, Insta
 1. **Neon PostgreSQL**: Run `npm run db:migrate` (or `db:push`) and `npm run db:seed` against production `DATABASE_URL`.
 2. **Environment Variables**: Configure all keys from `.env.example` in Vercel Project Settings (`AUTH_SECRET`, `AUTH_URL`, `NEXT_PUBLIC_APP_URL`, `CLOUDINARY_*`, `UPSTASH_REDIS_*`, `BLOB_READ_WRITE_TOKEN`, `CRON_SECRET`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `FAL_KEY`).
 3. **Vercel Sandbox**: `VERCEL_OIDC_TOKEN` is injected automatically in Vercel production.
-4. **Vercel Cron**: `vercel.json` schedules `/api/render/reconcile` every 10 minutes to reconcile stuck render jobs and clean up orphaned blobs.
+4. **Vercel Cron (Hobby Plan Compatible)**: `vercel.json` schedules `/api/render/reconcile` once daily (`0 2 * * *`) to meet Vercel Hobby plan limits, and `GET /api/render` also automatically reconciles any stuck render jobs older than 15 minutes on demand.
 5. **First Login**: Sign in with `ADMIN_MOBILE` / `ADMIN_PASSWORD` and complete the forced password change.
 6. **PWA Testing**:
    - **Android Chrome**: Install PWA → Share from WhatsApp directly to **Goonj** (`/admin/quick-add?shared=1`).

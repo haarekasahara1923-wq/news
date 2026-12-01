@@ -11,7 +11,10 @@ import {
   renderJobs,
 } from "@/db";
 import { getRedis } from "@/lib/redis";
-import { startSandboxRender } from "@/lib/render/render-service";
+import {
+  reconcileStuckRenderJobs,
+  startSandboxRender,
+} from "@/lib/render/render-service";
 
 const createRenderSchema = z.object({
   projectId: z.string().uuid().optional(),
@@ -31,6 +34,7 @@ const createRenderSchema = z.object({
 export async function GET() {
   try {
     await requireApiUser("admin");
+    await reconcileStuckRenderJobs().catch(() => 0);
     const db = getDb();
     const jobs = await db
       .select()
