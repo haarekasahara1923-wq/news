@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Globe, Save, Upload } from "lucide-react";
+import { CheckCircle2, Globe, Save, Share2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,10 +13,68 @@ import type { SitePageData } from "@/lib/cms";
 
 export function WebsiteCms() {
   const queryClient = useQueryClient();
-  const [activeSlug, setActiveSlug] = useState<"home" | "about" | "contact">("home");
+  const [activeSlug, setActiveSlug] = useState<"home" | "about" | "contact" | "social">("home");
   const [drafts, setDrafts] = useState<Partial<Record<"home" | "about" | "contact", SitePageData>>>({});
   const [uploading, setUploading] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [socialDraft, setSocialDraft] = useState<{
+    whatsapp: string;
+    facebook: string;
+    instagram: string;
+    youtube: string;
+  } | null>(null);
+
+  const { data: brandData } = useQuery<{
+    branding: {
+      channelName: string;
+      primaryColor: string;
+      accentColor: string;
+      fontFamily: string;
+      socialHandles?: {
+        whatsapp?: string;
+        facebook?: string;
+        instagram?: string;
+        youtube?: string;
+      };
+    } | null;
+  }>({
+    queryKey: ["admin-branding"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/branding");
+      if (!res.ok) return { branding: null };
+      return res.json();
+    },
+  });
+
+  const socialForm = socialDraft ?? {
+    whatsapp: brandData?.branding?.socialHandles?.whatsapp ?? "918962678915",
+    facebook: brandData?.branding?.socialHandles?.facebook ?? "",
+    instagram: brandData?.branding?.socialHandles?.instagram ?? "",
+    youtube: brandData?.branding?.socialHandles?.youtube ?? "",
+  };
+
+  const saveSocialMutation = useMutation({
+    mutationFn: async () => {
+      const b = brandData?.branding;
+      const res = await fetch("/api/admin/branding", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelName: b?.channelName || "Goonj",
+          primaryColor: b?.primaryColor || "#1D4ED8",
+          accentColor: b?.accentColor || "#F97316",
+          fontFamily: b?.fontFamily || "Noto Sans Devanagari",
+          socialHandles: socialForm,
+        }),
+      });
+      if (!res.ok) throw new Error("Failed to save social links");
+    },
+    onSuccess: () => {
+      setSavedNotice(true);
+      setTimeout(() => setSavedNotice(false), 3000);
+      queryClient.invalidateQueries({ queryKey: ["admin-branding"] });
+    },
+  });
 
   const { data, isLoading } = useQuery<{ pages: SitePageData[] }>({
     queryKey: ["admin-site-pages"],
@@ -27,14 +85,15 @@ export function WebsiteCms() {
     },
   });
 
-  const serverPage = data?.pages.find((p) => p.slug === activeSlug);
-  const current = drafts[activeSlug] ?? serverPage;
+  const pageSlug = activeSlug === "social" ? "home" : activeSlug;
+  const serverPage = data?.pages.find((p) => p.slug === pageSlug);
+  const current = drafts[pageSlug] ?? serverPage;
 
   const updateCurrent = (patch: Partial<SitePageData>) => {
     if (!current) return;
     setDrafts({
       ...drafts,
-      [activeSlug]: { ...current, ...patch },
+      [pageSlug]: { ...current, ...patch },
     });
   };
 
@@ -78,12 +137,13 @@ export function WebsiteCms() {
         )}
       </div>
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         {(
           [
             { slug: "home", label: "Home Page" },
             { slug: "about", label: "About Us" },
             { slug: "contact", label: "Contact Us" },
+            { slug: "social", label: "Social & WhatsApp CTAs" },
           ] as const
         ).map((tab) => (
           <Button
@@ -96,7 +156,66 @@ export function WebsiteCms() {
         ))}
       </div>
 
-      {isLoading || !current ? (
+      {activeSlug === "social" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base flex items-center gap-2">
+              <Share2 className="h-4 w-4 text-accent" />
+              Public Social Media & WhatsApp CTA Links
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4 text-sm">
+            <div className="space-y-1.5">
+              <Label>WhatsApp Floating Button Number</Label>
+              <Input
+                placeholder="918962678915"
+                value={socialForm.whatsapp}
+                onChange={(e) =>
+                  setSocialDraft({ ...socialForm, whatsapp: e.target.value })
+                }
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Facebook Page URL</Label>
+              <Input
+                placeholder="https://facebook.com/goonjnews"
+                value={socialForm.facebook}
+                onChange={(e) =>
+                  setSocialDraft({ ...socialForm, facebook: e.target.value })
+                }
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Instagram Profile URL</Label>
+              <Input
+                placeholder="https://instagram.com/goonjnews"
+                value={socialForm.instagram}
+                onChange={(e) =>
+                  setSocialDraft({ ...socialForm, instagram: e.target.value })
+                }
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>YouTube Channel URL</Label>
+              <Input
+                placeholder="https://youtube.com/@goonjnews"
+                value={socialForm.youtube}
+                onChange={(e) =>
+                  setSocialDraft({ ...socialForm, youtube: e.target.value })
+                }
+              />
+            </div>
+            <Button
+              variant="accent"
+              disabled={saveSocialMutation.isPending}
+              onClick={() => saveSocialMutation.mutate()}
+            >
+              <Save className="h-4 w-4" />
+              {saveSocialMutation.isPending ? "Saving..." : "Save Social CTA Links"}
+            </Button>
+          </CardContent>
+        </Card>
+      ) : isLoading || !current ? (
         <Card>
           <CardContent className="py-10 text-center text-sm text-muted-foreground">
             Loading page editor...

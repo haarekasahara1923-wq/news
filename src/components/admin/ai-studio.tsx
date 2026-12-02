@@ -8,6 +8,7 @@ import {
   Clapperboard,
   Copy,
   FileText,
+  Image as ImageIcon,
   Languages,
   Maximize2,
   Minimize2,
@@ -23,11 +24,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 interface SubmissionOption {
   id: string;
   headline: string;
-  whatFact: string;
-  whereFact: string;
-  whenFact: string;
-  whoFact: string;
-  details: string;
+  whatFact?: string | null;
+  whereFact?: string | null;
+  whenFact?: string | null;
+  whoFact?: string | null;
+  details?: string | null;
 }
 
 interface AlterResult {
@@ -40,13 +41,16 @@ interface AlterResult {
 
 export function AiStudio() {
   const router = useRouter();
+  const [selectedSubId, setSelectedSubId] = useState("");
   const [sourceText, setSourceText] = useState("");
   const [language, setLanguage] = useState<"hi" | "hinglish" | "en">("hi");
   const [tone, setTone] = useState<"serious" | "neutral" | "energetic">("serious");
   const [result, setResult] = useState<AlterResult | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const { data: subsData } = useQuery<{ submissions: SubmissionOption[] }>({
+  const { data: subsData, isLoading: subsLoading } = useQuery<{
+    submissions: SubmissionOption[];
+  }>({
     queryKey: ["ai-studio-submissions"],
     queryFn: async () => {
       const res = await fetch("/api/submissions");
@@ -54,6 +58,8 @@ export function AiStudio() {
       return res.json();
     },
   });
+
+  const submissions = subsData?.submissions ?? [];
 
   const alterMutation = useMutation({
     mutationFn: async (
@@ -77,7 +83,11 @@ export function AiStudio() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: result?.headline || sourceText.slice(0, 80) || "AI News Project",
+          submissionId: selectedSubId || undefined,
+          title:
+            result?.headline ||
+            sourceText.split("\n")[0]?.slice(0, 80) ||
+            "AI News Project",
         }),
       });
       const json = await res.json();
@@ -90,8 +100,8 @@ export function AiStudio() {
           textData: {
             templateCode: "V1",
             aspectRatio: "9:16",
-            headline: result?.headline || "",
-            script: result?.alteredText || result?.summary || "",
+            headline: result?.headline || sourceText.split("\n")[0] || "",
+            script: result?.alteredText || result?.summary || sourceText,
             tickerText: (result?.bulletPoints ?? []).join(" • "),
           },
         }),
@@ -101,8 +111,10 @@ export function AiStudio() {
     onSuccess: (pid) => router.push(`/editor/${pid}`),
   });
 
-  const loadSubmission = (id: string) => {
-    const s = subsData?.submissions.find((x) => x.id === id);
+  const handleSelectSubmission = (id: string) => {
+    setSelectedSubId(id);
+    if (!id) return;
+    const s = submissions.find((x) => x.id === id);
     if (!s) return;
     setSourceText(
       [s.headline, s.whatFact, s.whereFact, s.whenFact, s.whoFact, s.details]
@@ -110,6 +122,10 @@ export function AiStudio() {
         .join("\n")
     );
   };
+
+  const outputToCopy = result
+    ? `${result.headline}\n\n${result.alteredText || result.summary}`
+    : sourceText;
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -133,11 +149,17 @@ export function AiStudio() {
               <Label>Load from News Desk (optional)</Label>
               <select
                 className="flex h-10 w-full rounded-lg border border-border bg-card px-3 text-sm"
-                defaultValue=""
-                onChange={(e) => loadSubmission(e.target.value)}
+                value={selectedSubId}
+                onChange={(e) => handleSelectSubmission(e.target.value)}
               >
-                <option value="">-- Select a submission --</option>
-                {(subsData?.submissions ?? []).map((s) => (
+                <option value="">
+                  {subsLoading
+                    ? "Loading submissions..."
+                    : submissions.length === 0
+                      ? "-- No submissions in News Desk yet --"
+                      : `-- Select a submission (${submissions.length}) --`}
+                </option>
+                {submissions.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.headline}
                   </option>
@@ -237,83 +259,108 @@ export function AiStudio() {
           </CardContent>
         </Card>
 
-        <Card className="lg:col-span-6">
-          <CardHeader>
-            <CardTitle className="text-base flex items-center justify-between">
-              <span>2. AI Output (Fact-Safe)</span>
-              {result && (
+        <Card className="lg:col-span-6 flex flex-col justify-between">
+          <div>
+            <CardHeader>
+              <CardTitle className="text-base flex items-center justify-between">
+                <span>2. AI Output (Fact-Safe)</span>
                 <Button
                   size="sm"
                   variant="outline"
+                  disabled={!outputToCopy.trim()}
                   onClick={async () => {
-                    await navigator.clipboard.writeText(
-                      `${result.headline}\n\n${result.alteredText || result.summary}`
-                    );
+                    await navigator.clipboard.writeText(outputToCopy);
                     setCopied(true);
                     setTimeout(() => setCopied(false), 2000);
                   }}
                 >
-                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                  Copy
+                  {copied ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  {copied ? "Copied" : "Copy Output"}
                 </Button>
-              )}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4 text-sm">
-            {alterMutation.isPending ? (
-              <p className="py-12 text-center text-muted-foreground">
-                Generating AI output...
-              </p>
-            ) : !result ? (
-              <p className="py-12 text-center text-muted-foreground">
-                Paste text on the left and click Summarize, Rewrite, Shorten, Expand, or Translate.
-              </p>
-            ) : (
-              <>
-                <div>
-                  <Badge variant="default" className="mb-1">Headline</Badge>
-                  <p className="font-bold text-base">{result.headline}</p>
-                </div>
-
-                <div>
-                  <Badge variant="accent" className="mb-1">Summary</Badge>
-                  <p className="text-muted-foreground">{result.summary}</p>
-                </div>
-
-                <div>
-                  <Badge variant="muted" className="mb-1">Altered / Broadcast Text</Badge>
-                  <Textarea
-                    rows={5}
-                    value={result.alteredText}
-                    onChange={(e) =>
-                      setResult({ ...result, alteredText: e.target.value })
-                    }
-                  />
-                </div>
-
-                {result.bulletPoints.length > 0 && (
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4 text-sm">
+              {alterMutation.isPending ? (
+                <p className="py-12 text-center text-muted-foreground">
+                  Generating AI output...
+                </p>
+              ) : !result ? (
+                <p className="py-10 text-center text-muted-foreground">
+                  Paste text (or select a News Desk item) on the left and click
+                  Summarize, Rewrite, Shorten, Expand, or Translate.
+                </p>
+              ) : (
+                <>
                   <div>
-                    <p className="text-xs font-semibold mb-1">Key Points:</p>
-                    <ul className="list-disc pl-4 text-xs space-y-1">
-                      {result.bulletPoints.map((pt, i) => (
-                        <li key={i}>{pt}</li>
-                      ))}
-                    </ul>
+                    <Badge variant="default" className="mb-1">
+                      Headline
+                    </Badge>
+                    <p className="font-bold text-base">{result.headline}</p>
                   </div>
-                )}
 
-                <Button
-                  variant="default"
-                  className="w-full"
-                  disabled={createProjectMutation.isPending}
-                  onClick={() => createProjectMutation.mutate()}
-                >
-                  <Clapperboard className="h-4 w-4" />
-                  Open in Video & Flyer Editor
-                </Button>
-              </>
-            )}
-          </CardContent>
+                  <div>
+                    <Badge variant="accent" className="mb-1">
+                      Summary
+                    </Badge>
+                    <p className="text-muted-foreground">{result.summary}</p>
+                  </div>
+
+                  <div>
+                    <Badge variant="muted" className="mb-1">
+                      Altered / Broadcast Text
+                    </Badge>
+                    <Textarea
+                      rows={5}
+                      value={result.alteredText}
+                      onChange={(e) =>
+                        setResult({ ...result, alteredText: e.target.value })
+                      }
+                    />
+                  </div>
+
+                  {result.bulletPoints.length > 0 && (
+                    <div>
+                      <p className="text-xs font-semibold mb-1">Key Points:</p>
+                      <ul className="list-disc pl-4 text-xs space-y-1">
+                        {result.bulletPoints.map((pt, i) => (
+                          <li key={i}>{pt}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </>
+              )}
+            </CardContent>
+          </div>
+
+          <div className="p-5 pt-0 flex flex-col sm:flex-row gap-2">
+            <Button
+              variant="default"
+              className="flex-1"
+              disabled={
+                createProjectMutation.isPending ||
+                (!result && sourceText.trim().length < 3)
+              }
+              onClick={() => createProjectMutation.mutate()}
+            >
+              <Clapperboard className="h-4 w-4" />
+              {createProjectMutation.isPending
+                ? "Opening Editor..."
+                : "Open in Video Editor"}
+            </Button>
+            <Button
+              variant="outline"
+              className="flex-1"
+              onClick={() => router.push("/admin/flyer-studio")}
+            >
+              <ImageIcon className="h-4 w-4" />
+              Open Flyer Studio
+            </Button>
+          </div>
         </Card>
       </div>
     </div>

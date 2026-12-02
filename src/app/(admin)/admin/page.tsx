@@ -138,6 +138,9 @@ export default async function AdminDashboardPage() {
                 {t.flyerStudio}
               </Button>
             </Link>
+            <Link href="/admin/website">
+              <Button variant="outline">{t.websiteCms}</Button>
+            </Link>
             <Link href="/admin/settings">
               <Button variant="outline">
                 <Settings className="h-4 w-4" />
