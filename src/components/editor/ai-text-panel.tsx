@@ -148,6 +148,43 @@ export function AiTextPanel({
         {generateMutation.isPending ? "Generating..." : "Generate Fact-Safe News Package"}
       </Button>
 
+      <div className="grid grid-cols-3 gap-1.5">
+        {(["summarize", "shorten", "expand"] as const).map((m) => (
+          <Button
+            key={m}
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={async () => {
+              const res = await fetch("/api/ai/alter", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  mode: m,
+                  text: String(textData.script || factsText),
+                  language: lang,
+                  tone: selectedTone,
+                }),
+              });
+              const json = await res.json();
+              if (res.ok && json.result) {
+                onApply(
+                  {
+                    ...(lockedFields.includes("script")
+                      ? {}
+                      : { script: json.result.alteredText || json.result.summary }),
+                  },
+                  lang,
+                  selectedTone
+                );
+              }
+            }}
+          >
+            {m.charAt(0).toUpperCase() + m.slice(1)}
+          </Button>
+        ))}
+      </div>
+
       {generateMutation.isError && (
         <p className="text-destructive">{(generateMutation.error as Error).message}</p>
       )}

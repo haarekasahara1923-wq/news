@@ -129,6 +129,9 @@ export default async function AdminDashboardPage() {
             <Link href="/admin/quick-add">
               <Button variant="accent">{t.quickAdd}</Button>
             </Link>
+            <Link href="/admin/ai-studio">
+              <Button variant="outline">{t.aiStudio}</Button>
+            </Link>
             <Link href="/admin/flyer-studio">
               <Button variant="outline">
                 <Palette className="h-4 w-4" />

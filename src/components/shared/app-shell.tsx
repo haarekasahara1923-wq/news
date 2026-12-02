@@ -19,6 +19,7 @@ import {
   Info,
   X,
   Globe,
+  Sparkles,
 } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useApp } from "@/components/providers/app-providers";
@@ -79,6 +80,7 @@ export function AppShell({ user, children }: AppShellProps) {
           { href: "/admin", label: t.dashboard, icon: LayoutDashboard },
           { href: "/admin/news-desk", label: t.newsDesk, icon: Newspaper },
           { href: "/admin/quick-add", label: t.quickAdd, icon: PlusSquare },
+          { href: "/admin/ai-studio", label: t.aiStudio, icon: Sparkles },
           { href: "/admin/flyer-studio", label: t.flyerStudio, icon: Palette },
           { href: "/admin/templates", label: t.templates, icon: Palette },
           { href: "/admin/libraries", label: t.libraries, icon: Newspaper },

@@ -12,6 +12,7 @@ import {
   MessageSquareWarning,
   Plus,
   Search,
+  Sparkles,
   X,
 } from "lucide-react";
 import { downloadToDevice } from "@/lib/download-client";
@@ -75,6 +76,35 @@ export function NewsDesk() {
   const [publishLinks, setPublishLinks] = useState<
     Record<string, { youtube: string; instagram: string; facebook: string }>
   >({});
+  const [aiSummaries, setAiSummaries] = useState<
+    Record<string, { headline: string; summary: string; alteredText: string }>
+  >({});
+
+  const aiAlterMutation = useMutation({
+    mutationFn: async (sub: DeskSubmission) => {
+      const text = [
+        sub.headline,
+        sub.whatFact,
+        sub.whereFact,
+        sub.whenFact,
+        sub.whoFact,
+        sub.details,
+      ]
+        .filter(Boolean)
+        .join("\n");
+      const res = await fetch("/api/ai/alter", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "summarize", text, language: "hi", tone: "serious" }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "AI Summarize failed");
+      return { id: sub.id, result: json.result };
+    },
+    onSuccess: ({ id, result }) => {
+      setAiSummaries((prev) => ({ ...prev, [id]: result }));
+    },
+  });
 
   const { data, isLoading } = useQuery<{ submissions: DeskSubmission[] }>({
     queryKey: ["admin-submissions"],
@@ -213,6 +243,15 @@ export function NewsDesk() {
                     <Button
                       size="sm"
                       variant="outline"
+                      disabled={aiAlterMutation.isPending}
+                      onClick={() => aiAlterMutation.mutate(sub)}
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-accent" />
+                      AI Summarize
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
                       disabled={openInEditorMutation.isPending}
                       onClick={() => openInEditorMutation.mutate(sub.id)}
                     >
@@ -243,6 +282,14 @@ export function NewsDesk() {
                   <p className="text-xs text-muted-foreground whitespace-pre-line">
                     {sub.details}
                   </p>
+                )}
+
+                {aiSummaries[sub.id] && (
+                  <div className="rounded-lg border border-accent/40 bg-accent/5 p-3 text-xs space-y-1">
+                    <p className="font-bold text-accent">AI Summary & Headline:</p>
+                    <p className="font-semibold">{aiSummaries[sub.id].headline}</p>
+                    <p className="text-muted-foreground">{aiSummaries[sub.id].summary}</p>
+                  </div>
                 )}
 
                 {sub.media?.length > 0 && (
