@@ -23,6 +23,7 @@ export default async function AboutPage() {
     <PublicShell
       channelName={brand?.channelName || "Goonj"}
       tagline={brand?.tagline || "सच की गूंज"}
+      whatsappNumber={brand?.socialHandles?.whatsapp || "918962678915"}
       reporterLoggedIn={user?.role === "reporter"}
     >
       <div className="mx-auto max-w-5xl px-4 py-12 space-y-10">

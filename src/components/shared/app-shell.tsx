@@ -4,11 +4,11 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Bell,
   Languages,
   LogOut,
+  Menu,
   Moon,
   Newspaper,
   Palette,
@@ -17,7 +17,10 @@ import {
   Users,
   LayoutDashboard,
   Info,
+  X,
+  Globe,
 } from "lucide-react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useApp } from "@/components/providers/app-providers";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -45,6 +48,7 @@ export function AppShell({ user, children }: AppShellProps) {
   const queryClient = useQueryClient();
   const { locale, setLocale, t, theme, toggleTheme } = useApp();
   const [notifOpen, setNotifOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   const { data: notifData } = useQuery<{ notifications: NotificationItem[] }>({
     queryKey: ["notifications"],
@@ -79,7 +83,7 @@ export function AppShell({ user, children }: AppShellProps) {
           { href: "/admin/templates", label: "Templates", icon: Palette },
           { href: "/admin/libraries", label: "Libraries", icon: Newspaper },
           { href: "/admin/archive", label: "Archive", icon: Newspaper },
-          { href: "/admin/website", label: "Website CMS", icon: Info },
+          { href: "/admin/website", label: "Website CMS", icon: Globe },
           { href: "/admin/gallery", label: "Gallery CMS", icon: Palette },
           { href: "/admin/guidelines", label: "Guidelines", icon: Info },
           { href: "/admin/settings", label: "Settings", icon: Info },
@@ -94,22 +98,48 @@ export function AppShell({ user, children }: AppShellProps) {
           ]
         : [{ href: "/about", label: t.about, icon: Info }];
 
+  const mobileBottomItems =
+    user?.role === "admin"
+      ? [
+          { href: "/admin", label: "Home", icon: LayoutDashboard },
+          { href: "/admin/news-desk", label: "Desk", icon: Newspaper },
+          { href: "/admin/quick-add", label: "Quick Add", icon: PlusSquare },
+          { href: "/admin/website", label: "Website", icon: Globe },
+        ]
+      : [
+          { href: "/reporter", label: "Portal", icon: Newspaper },
+          { href: "/about", label: "About", icon: Info },
+        ];
+
   return (
     <div className="min-h-screen flex flex-col">
       <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 gap-3">
-          <Link
-            href={user ? (user.role === "admin" ? "/admin" : "/reporter") : "/"}
-            className="flex items-center gap-2.5 shrink-0"
-          >
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground font-bold text-sm shadow-sm">
-              G
-            </span>
-            <span className="font-bold tracking-tight text-base">
-              <span className="text-primary">Goonj</span>{" "}
-              <span className="text-accent">Studio</span>
-            </span>
-          </Link>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="lg:hidden"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Open menu"
+            >
+              <Menu className="h-5 w-5" />
+            </Button>
+
+            <Link
+              href={user ? (user.role === "admin" ? "/admin" : "/reporter") : "/"}
+              className="flex items-center gap-2.5 shrink-0"
+            >
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground font-bold text-sm shadow-sm">
+                G
+              </span>
+              <span className="font-bold tracking-tight text-base">
+                <span className="text-primary">Goonj</span>{" "}
+                <span className="text-accent">Studio</span>
+              </span>
+            </Link>
+          </div>
 
           <div className="flex items-center gap-2 shrink-0 relative">
             {user && (
@@ -172,7 +202,7 @@ export function AppShell({ user, children }: AppShellProps) {
               aria-label="Toggle language"
             >
               <Languages className="h-4 w-4" />
-              <span>{locale === "hi" ? "EN" : "हिं"}</span>
+              <span className="hidden sm:inline">{locale === "hi" ? "EN" : "हिं"}</span>
             </Button>
 
             <Button
@@ -203,7 +233,8 @@ export function AppShell({ user, children }: AppShellProps) {
           </div>
         </div>
 
-        <nav className="mx-auto flex max-w-7xl border-t border-border px-4 py-1.5 gap-1 overflow-x-auto">
+        {/* Desktop Nav Row */}
+        <nav className="hidden lg:flex mx-auto max-w-7xl border-t border-border px-4 py-1.5 gap-1 overflow-x-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.href;
@@ -226,16 +257,117 @@ export function AppShell({ user, children }: AppShellProps) {
         </nav>
       </header>
 
-      <main className="flex-1 mx-auto w-full max-w-7xl px-4 py-6">
+      {/* Mobile Hamburger Slide-Over Drawer */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <div
+            className="absolute inset-0 bg-black/50 backdrop-blur-xs"
+            onClick={() => setDrawerOpen(false)}
+          />
+          <aside className="relative h-full w-72 max-w-[82vw] bg-card border-r border-border p-4 flex flex-col justify-between shadow-xl overflow-y-auto">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between border-b border-border pb-3">
+                <span className="font-bold text-base">
+                  <span className="text-primary">Goonj</span>{" "}
+                  <span className="text-accent">Studio</span>
+                </span>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  onClick={() => setDrawerOpen(false)}
+                  aria-label="Close menu"
+                >
+                  <X className="h-5 w-5" />
+                </Button>
+              </div>
+
+              <div className="space-y-1">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = pathname === item.href;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setDrawerOpen(false)}
+                      className={cn(
+                        "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium",
+                        active
+                          ? "bg-primary/10 text-primary font-semibold"
+                          : "hover:bg-muted"
+                      )}
+                    >
+                      <Icon className="h-4 w-4" />
+                      {item.label}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+
+            {user && (
+              <div className="border-t border-border pt-3 mt-4">
+                <Button
+                  type="button"
+                  variant="destructive"
+                  className="w-full"
+                  onClick={() => signOut({ redirectTo: "/login" })}
+                >
+                  <LogOut className="h-4 w-4" />
+                  {t.logout}
+                </Button>
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
+
+      <main className="flex-1 mx-auto w-full max-w-7xl px-4 py-6 pb-24 lg:pb-6">
         {children}
       </main>
 
-      <footer className="border-t border-border bg-card py-4 text-center text-xs text-muted-foreground">
+      <footer className="border-t border-border bg-card py-4 text-center text-xs text-muted-foreground mb-16 lg:mb-0">
         <div className="mx-auto max-w-7xl px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
           <span>Goonj News Studio</span>
           <span>{t.scalevoCredit}</span>
         </div>
       </footer>
+
+      {/* Android App-Style Fixed Bottom Navigation Bar (Mobile) */}
+      <nav className="fixed bottom-0 inset-x-0 z-40 lg:hidden border-t border-border bg-card/95 backdrop-blur-md">
+        <div
+          className={cn(
+            "grid h-16",
+            user?.role === "admin" ? "grid-cols-5" : "grid-cols-3"
+          )}
+        >
+          {mobileBottomItems.map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={cn(
+                  "flex flex-col items-center justify-center gap-1 text-[11px] font-medium",
+                  active ? "text-primary font-semibold" : "text-muted-foreground"
+                )}
+              >
+                <Icon className="h-5 w-5" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            className="flex flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground cursor-pointer"
+          >
+            <Menu className="h-5 w-5" />
+            <span>Menu</span>
+          </button>
+        </div>
+      </nav>
     </div>
   );
 }

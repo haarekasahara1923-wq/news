@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { requireApiUser } from "@/lib/auth-guard";
@@ -84,6 +85,11 @@ export async function PUT(req: Request) {
       targetType: "brand_settings",
       targetId: updated.id,
     });
+
+    revalidatePath("/");
+    revalidatePath("/about");
+    revalidatePath("/gallery");
+    revalidatePath("/contact");
 
     return NextResponse.json({ branding: updated });
   } catch (err) {

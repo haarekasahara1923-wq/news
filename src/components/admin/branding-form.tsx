@@ -42,7 +42,9 @@ const DEFAULT_BRANDING: BrandingState = {
   website: "",
   tickerDefaults: "ताज़ा और विश्वसनीय खबरों के लिए गूंज से जुड़ें",
   legalFooter: "© Goonj News. All rights reserved.",
-  socialHandles: {},
+  socialHandles: {
+    whatsapp: "918962678915",
+  },
 };
 
 export function BrandingForm() {
@@ -170,6 +172,22 @@ export function BrandingForm() {
               <Input
                 value={form.phones}
                 onChange={(e) => setForm({ ...form, phones: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Public WhatsApp Number (Floating Button)</Label>
+              <Input
+                placeholder="918962678915"
+                value={form.socialHandles.whatsapp ?? "918962678915"}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    socialHandles: {
+                      ...form.socialHandles,
+                      whatsapp: e.target.value,
+                    },
+                  })
+                }
               />
             </div>
             <div className="space-y-1.5">
