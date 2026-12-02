@@ -16,8 +16,7 @@ export default async function GalleryPage() {
     <PublicShell
       channelName={brand?.channelName || "Goonj"}
       tagline={brand?.tagline || "सच की गूंज"}
-      isLoggedIn={Boolean(user)}
-      dashboardHref={user?.role === "admin" ? "/admin" : "/reporter"}
+      reporterLoggedIn={user?.role === "reporter"}
     >
       <div className="mx-auto max-w-6xl px-4 py-12 space-y-8">
         <div className="space-y-2">

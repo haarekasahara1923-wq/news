@@ -10,16 +10,14 @@ import { cn } from "@/lib/utils";
 interface PublicShellProps {
   channelName?: string;
   tagline?: string;
-  isLoggedIn?: boolean;
-  dashboardHref?: string;
+  reporterLoggedIn?: boolean;
   children: React.ReactNode;
 }
 
 export function PublicShell({
   channelName = "Goonj",
   tagline = "सच की गूंज",
-  isLoggedIn = false,
-  dashboardHref = "/admin",
+  reporterLoggedIn = false,
   children,
 }: PublicShellProps) {
   const pathname = usePathname();
@@ -100,10 +98,10 @@ export function PublicShell({
               )}
             </Button>
 
-            {isLoggedIn ? (
-              <Link href={dashboardHref}>
+            {reporterLoggedIn ? (
+              <Link href="/reporter">
                 <Button size="sm" variant="default">
-                  Dashboard
+                  {locale === "hi" ? "रिपोर्टर पोर्टल" : "Reporter Portal"}
                 </Button>
               </Link>
             ) : (
@@ -144,7 +142,7 @@ export function PublicShell({
               </Link>
             );
           })}
-          {!isLoggedIn && (
+          {!reporterLoggedIn && (
             <Link
               href="/signup"
               className="rounded-lg px-3 py-1.5 text-xs font-semibold text-accent whitespace-nowrap"

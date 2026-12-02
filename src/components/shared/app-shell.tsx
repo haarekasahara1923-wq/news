@@ -97,45 +97,21 @@ export function AppShell({ user, children }: AppShellProps) {
   return (
     <div className="min-h-screen flex flex-col">
       <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4">
-          <div className="flex items-center gap-6">
-            <Link
-              href={user ? (user.role === "admin" ? "/admin" : "/reporter") : "/"}
-              className="flex items-center gap-2.5"
-            >
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground font-bold text-sm shadow-sm">
-                G
-              </span>
-              <span className="font-bold tracking-tight text-base">
-                <span className="text-primary">Goonj</span>{" "}
-                <span className="text-accent">Studio</span>
-              </span>
-            </Link>
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 gap-3">
+          <Link
+            href={user ? (user.role === "admin" ? "/admin" : "/reporter") : "/"}
+            className="flex items-center gap-2.5 shrink-0"
+          >
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground font-bold text-sm shadow-sm">
+              G
+            </span>
+            <span className="font-bold tracking-tight text-base">
+              <span className="text-primary">Goonj</span>{" "}
+              <span className="text-accent">Studio</span>
+            </span>
+          </Link>
 
-            <nav className="hidden lg:flex items-center gap-1">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = pathname === item.href;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={cn(
-                      "flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
-                      active
-                        ? "bg-primary/10 text-primary"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                    )}
-                  >
-                    <Icon className="h-4 w-4" />
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </nav>
-          </div>
-
-          <div className="flex items-center gap-2 relative">
+          <div className="flex items-center gap-2 shrink-0 relative">
             {user && (
               <div className="relative">
                 <Button
@@ -216,18 +192,18 @@ export function AppShell({ user, children }: AppShellProps) {
             {user && (
               <Button
                 type="button"
-                variant="ghost"
+                variant="destructive"
                 size="sm"
-                onClick={() => signOut({ callbackUrl: "/login" })}
+                onClick={() => signOut({ redirectTo: "/login" })}
               >
                 <LogOut className="h-4 w-4" />
-                <span className="hidden sm:inline">{t.logout}</span>
+                <span>{t.logout}</span>
               </Button>
             )}
           </div>
         </div>
 
-        <nav className="flex lg:hidden border-t border-border px-2 py-1.5 gap-1 overflow-x-auto">
+        <nav className="mx-auto flex max-w-7xl border-t border-border px-4 py-1.5 gap-1 overflow-x-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.href;
@@ -236,10 +212,10 @@ export function AppShell({ user, children }: AppShellProps) {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap",
+                  "flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors",
                   active
-                    ? "bg-primary/10 text-primary"
-                    : "text-muted-foreground hover:bg-muted"
+                    ? "bg-primary/10 text-primary font-semibold"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
                 )}
               >
                 <Icon className="h-3.5 w-3.5" />

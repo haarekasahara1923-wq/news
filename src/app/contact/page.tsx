@@ -24,8 +24,7 @@ export default async function ContactPage() {
     <PublicShell
       channelName={brand?.channelName || "Goonj"}
       tagline={brand?.tagline || "सच की गूंज"}
-      isLoggedIn={Boolean(user)}
-      dashboardHref={user?.role === "admin" ? "/admin" : "/reporter"}
+      reporterLoggedIn={user?.role === "reporter"}
     >
       <div className="mx-auto max-w-5xl px-4 py-12 space-y-10">
         <div className="grid gap-8 lg:grid-cols-12 items-center">

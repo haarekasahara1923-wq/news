@@ -30,8 +30,7 @@ export default async function HomePage() {
     <PublicShell
       channelName={brand?.channelName || "Goonj"}
       tagline={brand?.tagline || "सच की गूंज"}
-      isLoggedIn={Boolean(user)}
-      dashboardHref={user?.role === "admin" ? "/admin" : "/reporter"}
+      reporterLoggedIn={user?.role === "reporter"}
     >
       {/* Hero Section */}
       <section className="relative overflow-hidden border-b border-border bg-gradient-to-b from-primary/5 via-background to-background">
