@@ -4,7 +4,14 @@ import { authConfig } from "@/auth.config";
 
 const { auth } = NextAuth(authConfig);
 
-const PUBLIC_PATHS = ["/login", "/signup", "/about", "/verify"];
+const PUBLIC_PATHS = [
+  "/login",
+  "/signup",
+  "/about",
+  "/gallery",
+  "/contact",
+  "/verify",
+];
 
 function applySecurityHeaders(res: NextResponse) {
   res.headers.set("X-Frame-Options", "DENY");
@@ -24,6 +31,7 @@ export const proxy = auth((req) => {
     pathname.startsWith("/api/auth") ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/icons") ||
+    pathname.startsWith("/images") ||
     pathname === "/manifest.webmanifest" ||
     pathname === "/sw.js" ||
     pathname === "/favicon.ico"
@@ -31,13 +39,13 @@ export const proxy = auth((req) => {
     return applySecurityHeaders(NextResponse.next());
   }
 
-  const isPublic = PUBLIC_PATHS.some(
-    (p) => pathname === p || pathname.startsWith(`${p}/`)
-  );
+  const isPublic =
+    pathname === "/" ||
+    PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
   const session = req.auth;
 
-  if (!session && !isPublic && pathname !== "/") {
+  if (!session && !isPublic) {
     const loginUrl = new URL("/login", req.url);
     loginUrl.searchParams.set("callbackUrl", pathname);
     return applySecurityHeaders(NextResponse.redirect(loginUrl));

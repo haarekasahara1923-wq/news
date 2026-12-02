@@ -1,37 +1,86 @@
+import { CheckCircle2 } from "lucide-react";
 import { getVerifiedUser } from "@/lib/auth-guard";
-import { AppShell } from "@/components/shared/app-shell";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { getPublicBrand, getSitePage } from "@/lib/cms";
+import { PublicShell } from "@/components/public/public-shell";
+import { Card, CardContent } from "@/components/ui/card";
 
 export const instant = false;
 
 export default async function AboutPage() {
-  const user = await getVerifiedUser();
+  const [user, page, brand] = await Promise.all([
+    getVerifiedUser().catch(() => null),
+    getSitePage("about"),
+    getPublicBrand(),
+  ]);
+
+  const extra = page.extraJson as {
+    missionTitle?: string;
+    missionText?: string;
+    values?: string[];
+  };
 
   return (
-    <AppShell user={user}>
-      <div className="mx-auto max-w-2xl space-y-6">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-2xl">
-              <span className="text-primary">Goonj</span>{" "}
-              <span className="text-accent">News Studio</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4 text-sm text-muted-foreground leading-relaxed">
-            <p>
-              Goonj News Studio is a dedicated newsroom production and reporter
-              intake platform built for fast, fact-checked regional and digital
-              broadcasting across YouTube, Instagram, and Facebook.
+    <PublicShell
+      channelName={brand?.channelName || "Goonj"}
+      tagline={brand?.tagline || "सच की गूंज"}
+      isLoggedIn={Boolean(user)}
+      dashboardHref={user?.role === "admin" ? "/admin" : "/reporter"}
+    >
+      <div className="mx-auto max-w-5xl px-4 py-12 space-y-10">
+        <div className="grid gap-8 lg:grid-cols-12 items-center">
+          <div className="lg:col-span-6 space-y-4">
+            <h1 className="text-3xl font-extrabold tracking-tight">{page.title}</h1>
+            <p className="text-base text-muted-foreground leading-relaxed">
+              {page.subtitle}
             </p>
-            <div className="rounded-lg border border-border bg-muted/50 p-4 text-foreground">
-              <p className="font-semibold">Developed by Scalevo</p>
-              <p className="text-xs text-muted-foreground mt-1">
-                Installable PWA for Android, iPhone, and Desktop.
-              </p>
+            <div className="text-sm text-foreground/90 whitespace-pre-line leading-relaxed">
+              {page.body}
             </div>
-          </CardContent>
-        </Card>
+          </div>
+
+          <div className="lg:col-span-6">
+            <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-md">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={page.heroImageUrl || "/images/about-studio.svg"}
+                alt={page.title}
+                className="w-full h-auto object-cover"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="grid gap-6 md:grid-cols-2">
+          <Card>
+            <CardContent className="p-6 space-y-2">
+              <h2 className="text-lg font-bold text-primary">
+                {extra.missionTitle || "हमारा मिशन"}
+              </h2>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                {extra.missionText}
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="p-6 space-y-3">
+              <h2 className="text-lg font-bold text-accent">हमारे मूल्य</h2>
+              <ul className="space-y-2 text-sm">
+                {(extra.values ?? []).map((v, i) => (
+                  <li key={i} className="flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+                    <span>{v}</span>
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="rounded-xl border border-border bg-muted/40 p-4 text-center text-xs text-muted-foreground">
+          Developed by Scalevo
+        </div>
       </div>
-    </AppShell>
+    </PublicShell>
   );
 }

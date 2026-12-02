@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Languages, Moon, Sun, ShieldCheck } from "lucide-react";
+import { Languages, Moon, Sun, ShieldCheck, ArrowLeft } from "lucide-react";
 import { loginSchema } from "@/lib/validation/auth";
 import { useApp } from "@/components/providers/app-providers";
 import { Button } from "@/components/ui/button";
@@ -40,8 +40,10 @@ const ERROR_MESSAGES: Record<string, { hi: string; en: string }> = {
   },
 };
 
-export default function LoginPage() {
+function LoginFormInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const isAdminMode = searchParams.get("role") === "admin";
   const { locale, setLocale, t, theme, toggleTheme } = useApp();
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -69,25 +71,34 @@ export default function LoginPage() {
       return;
     }
 
-    router.push("/");
+    router.push(isAdminMode ? "/admin" : "/reporter");
     router.refresh();
   };
 
   return (
     <div className="min-h-screen flex flex-col justify-between bg-background px-4 py-6">
-      <div className="mx-auto flex w-full max-w-md justify-end gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setLocale(locale === "hi" ? "en" : "hi")}
+      <div className="mx-auto flex w-full max-w-md items-center justify-between gap-2">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
         >
-          <Languages className="h-4 w-4" />
-          <span>{locale === "hi" ? "EN" : "हिं"}</span>
-        </Button>
-        <Button type="button" variant="outline" size="icon" onClick={toggleTheme}>
-          {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-        </Button>
+          <ArrowLeft className="h-4 w-4" />
+          <span>{locale === "hi" ? "होम पेज" : "Home"}</span>
+        </Link>
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setLocale(locale === "hi" ? "en" : "hi")}
+          >
+            <Languages className="h-4 w-4" />
+            <span>{locale === "hi" ? "EN" : "हिं"}</span>
+          </Button>
+          <Button type="button" variant="outline" size="icon" onClick={toggleTheme}>
+            {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </Button>
+        </div>
       </div>
 
       <div className="mx-auto w-full max-w-md my-auto py-8">
@@ -106,8 +117,19 @@ export default function LoginPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-primary" />
-              {t.login}
+              {isAdminMode
+                ? locale === "hi"
+                  ? "एडमिन लॉगिन"
+                  : "Admin Login"
+                : t.login}
             </CardTitle>
+            {isAdminMode && (
+              <p className="text-xs text-muted-foreground">
+                {locale === "hi"
+                  ? "एडमिन मोबाइल नंबर और पासवर्ड दर्ज करें।"
+                  : "Enter your Admin mobile number and password."}
+              </p>
+            )}
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
@@ -149,14 +171,16 @@ export default function LoginPage() {
               </Button>
             </form>
 
-            <div className="mt-5 border-t border-border pt-4 text-center text-sm">
-              <span className="text-muted-foreground">
-                {locale === "hi" ? "नए रिपोर्टर हैं? " : "New reporter? "}
-              </span>
-              <Link href="/signup" className="font-semibold text-primary hover:underline">
-                {t.signup}
-              </Link>
-            </div>
+            {!isAdminMode && (
+              <div className="mt-5 border-t border-border pt-4 text-center text-sm">
+                <span className="text-muted-foreground">
+                  {locale === "hi" ? "नए रिपोर्टर हैं? " : "New reporter? "}
+                </span>
+                <Link href="/signup" className="font-semibold text-primary hover:underline">
+                  {t.signup}
+                </Link>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -165,5 +189,13 @@ export default function LoginPage() {
         {t.scalevoCredit}
       </footer>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-background" />}>
+      <LoginFormInner />
+    </Suspense>
   );
 }

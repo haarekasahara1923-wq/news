@@ -79,6 +79,8 @@ export function AppShell({ user, children }: AppShellProps) {
           { href: "/admin/templates", label: "Templates", icon: Palette },
           { href: "/admin/libraries", label: "Libraries", icon: Newspaper },
           { href: "/admin/archive", label: "Archive", icon: Newspaper },
+          { href: "/admin/website", label: "Website CMS", icon: Info },
+          { href: "/admin/gallery", label: "Gallery CMS", icon: Palette },
           { href: "/admin/guidelines", label: "Guidelines", icon: Info },
           { href: "/admin/settings", label: "Settings", icon: Info },
           { href: "/admin/reporters", label: t.reporters, icon: Users },

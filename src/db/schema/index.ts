@@ -5,3 +5,4 @@ export * from "./submissions";
 export * from "./studio";
 export * from "./ai";
 export * from "./safety";
+export * from "./cms";
