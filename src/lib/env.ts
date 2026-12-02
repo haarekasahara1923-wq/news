@@ -1,14 +1,19 @@
 import { z } from "zod";
+import { normalizeIndianMobile } from "./validation/auth";
 
 const serverEnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   AUTH_SECRET: z.string().min(16, "AUTH_SECRET must be at least 16 characters"),
-  AUTH_URL: z.string().url().optional(),
-  NEXT_PUBLIC_APP_URL: z.string().url().optional(),
+  AUTH_URL: z.string().trim().url().optional(),
+  NEXT_PUBLIC_APP_URL: z.string().trim().url().optional(),
 
-  ADMIN_NAME: z.string().min(2).default("Goonj Admin"),
-  ADMIN_MOBILE: z.string().regex(/^[6-9]\d{9}$/, "ADMIN_MOBILE must be a valid 10-digit Indian mobile"),
+  ADMIN_NAME: z.string().trim().min(2).default("Goonj Admin"),
+  ADMIN_MOBILE: z
+    .string()
+    .trim()
+    .transform(normalizeIndianMobile)
+    .refine((v) => /^[6-9]\d{9}$/.test(v), "ADMIN_MOBILE must be a valid 10-digit Indian mobile"),
   ADMIN_PASSWORD: z.string().min(8, "ADMIN_PASSWORD must be at least 8 characters"),
 
   CLOUDINARY_CLOUD_NAME: z.string().optional().default(""),
