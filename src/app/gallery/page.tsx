@@ -17,6 +17,7 @@ export default async function GalleryPage() {
       channelName={brand?.channelName || "Goonj"}
       tagline={brand?.tagline || "सच की गूंज"}
       whatsappNumber={brand?.socialHandles?.whatsapp || "918962678915"}
+      socialLinks={brand?.socialHandles ?? undefined}
       reporterLoggedIn={user?.role === "reporter"}
     >
       <div className="mx-auto max-w-6xl px-4 py-12 space-y-8">

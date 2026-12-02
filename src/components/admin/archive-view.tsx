@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Archive, Copy, Download, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { downloadToDevice } from "@/lib/download-client";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -101,16 +102,16 @@ export function ArchiveView() {
                 </div>
 
                 <div className="flex gap-1.5 shrink-0">
-                  <a
-                    href={item.downloadUrl}
-                    download={item.fileName}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <Button
+                    size="sm"
+                    variant="default"
+                    onClick={() =>
+                      void downloadToDevice(item.downloadUrl, item.fileName)
+                    }
+                    title="Save to Device"
                   >
-                    <Button size="sm" variant="default">
-                      <Download className="h-3.5 w-3.5" />
-                    </Button>
-                  </a>
+                    <Download className="h-3.5 w-3.5" />
+                  </Button>
                   {item.projectId && (
                     <Button
                       size="sm"

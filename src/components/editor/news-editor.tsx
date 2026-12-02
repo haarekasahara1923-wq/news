@@ -28,6 +28,7 @@ import { MediaUploader } from "@/components/shared/media-uploader";
 import { AiTextPanel } from "@/components/editor/ai-text-panel";
 import { VoiceStudio, type SubtitleSegment } from "@/components/editor/voice-studio";
 import { SafetyPanel } from "@/components/editor/safety-panel";
+import { downloadToDevice } from "@/lib/download-client";
 import type { BlurBoxKeyframe } from "@/remotion/video/VideoTemplateEngine";
 import {
   VideoTemplateEngine,
@@ -822,16 +823,19 @@ export function NewsEditor({ projectId }: { projectId: string }) {
                       </div>
                       {j.status === "done" && j.export && (
                         <div className="flex gap-1">
-                          <a
-                            href={j.export.downloadUrl}
-                            download={j.export.fileName}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                          <Button
+                            size="sm"
+                            variant="default"
+                            onClick={() =>
+                              void downloadToDevice(
+                                j.export!.downloadUrl,
+                                j.export!.fileName
+                              )
+                            }
                           >
-                            <Button size="sm" variant="default">
-                              <Download className="h-3.5 w-3.5" />
-                            </Button>
-                          </a>
+                            <Download className="h-3.5 w-3.5" />
+                            Save
+                          </Button>
                           <Button
                             size="sm"
                             variant="outline"

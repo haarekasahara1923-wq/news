@@ -5,6 +5,7 @@ import { Player } from "@remotion/player";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Film, Image as ImageIcon, RefreshCw, Trash2, Upload, X } from "lucide-react";
 import { uploadFileToCloudinary } from "@/lib/upload-client";
+import { downloadToDevice } from "@/lib/download-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -533,17 +534,19 @@ export function FlyerStudio() {
 
                     <div className="flex items-center gap-1.5">
                       {job.status === "done" && job.export && (
-                        <a
-                          href={job.export.downloadUrl}
-                          download={job.export.fileName}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                        <Button
+                          size="sm"
+                          variant="default"
+                          onClick={() =>
+                            void downloadToDevice(
+                              job.export!.downloadUrl,
+                              job.export!.fileName
+                            )
+                          }
                         >
-                          <Button size="sm" variant="default">
-                            <Download className="h-3.5 w-3.5" />
-                            Download
-                          </Button>
-                        </a>
+                          <Download className="h-3.5 w-3.5" />
+                          Save to Device
+                        </Button>
                       )}
                       {(job.status === "queued" || job.status === "rendering") && (
                         <Button

@@ -7,12 +7,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
   Clapperboard,
+  Download,
   ExternalLink,
   MessageSquareWarning,
   Plus,
   Search,
   X,
 } from "lucide-react";
+import { downloadToDevice } from "@/lib/download-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -246,16 +248,33 @@ export function NewsDesk() {
                 {sub.media?.length > 0 && (
                   <div className="flex flex-wrap gap-2">
                     {sub.media.map((m) => (
-                      <a
+                      <div
                         key={m.id}
-                        href={m.playbackUrl || m.originalUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 text-xs hover:bg-muted"
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 text-xs"
                       >
-                        <ExternalLink className="h-3 w-3 text-primary" />
-                        {m.kind.toUpperCase()}: {m.fileName}
-                      </a>
+                        <a
+                          href={m.playbackUrl || m.originalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 hover:underline"
+                        >
+                          <ExternalLink className="h-3 w-3 text-primary" />
+                          {m.kind.toUpperCase()}: {m.fileName}
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void downloadToDevice(
+                              m.playbackUrl || m.originalUrl,
+                              m.fileName
+                            )
+                          }
+                          title="Download to Device"
+                          className="ml-1 text-primary hover:text-accent cursor-pointer"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     ))}
                   </div>
                 )}

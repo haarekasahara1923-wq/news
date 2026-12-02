@@ -44,6 +44,9 @@ const DEFAULT_BRANDING: BrandingState = {
   legalFooter: "© Goonj News. All rights reserved.",
   socialHandles: {
     whatsapp: "918962678915",
+    youtube: "",
+    instagram: "",
+    facebook: "",
   },
 };
 
@@ -185,6 +188,54 @@ export function BrandingForm() {
                     socialHandles: {
                       ...form.socialHandles,
                       whatsapp: e.target.value,
+                    },
+                  })
+                }
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>YouTube Channel URL</Label>
+              <Input
+                placeholder="https://youtube.com/@goonjnews"
+                value={form.socialHandles.youtube ?? ""}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    socialHandles: {
+                      ...form.socialHandles,
+                      youtube: e.target.value,
+                    },
+                  })
+                }
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Instagram Profile URL</Label>
+              <Input
+                placeholder="https://instagram.com/goonjnews"
+                value={form.socialHandles.instagram ?? ""}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    socialHandles: {
+                      ...form.socialHandles,
+                      instagram: e.target.value,
+                    },
+                  })
+                }
+              />
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label>Facebook Page URL</Label>
+              <Input
+                placeholder="https://facebook.com/goonjnews"
+                value={form.socialHandles.facebook ?? ""}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    socialHandles: {
+                      ...form.socialHandles,
+                      facebook: e.target.value,
                     },
                   })
                 }

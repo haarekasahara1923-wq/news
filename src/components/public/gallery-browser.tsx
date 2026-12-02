@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ExternalLink, FileText, Film, Image as ImageIcon } from "lucide-react";
+import { Download, ExternalLink, FileText, Film, Image as ImageIcon } from "lucide-react";
+import { downloadToDevice } from "@/lib/download-client";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -99,15 +100,30 @@ export function GalleryBrowser({ items }: { items: PublicGalleryItem[] }) {
                   )}
                 </div>
 
-                <a
-                  href={item.mediaUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  {item.kind === "pdf" ? "Open / Download PDF" : "Open Full View"}
-                </a>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <a
+                    href={item.mediaUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    {item.kind === "pdf" ? "Open PDF" : "Full View"}
+                  </a>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      void downloadToDevice(
+                        item.mediaUrl,
+                        `${item.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.${item.kind === "video" ? "mp4" : item.kind === "pdf" ? "pdf" : "jpg"}`
+                      )
+                    }
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Download
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           ))}

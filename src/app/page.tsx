@@ -31,6 +31,7 @@ export default async function HomePage() {
       channelName={brand?.channelName || "Goonj"}
       tagline={brand?.tagline || "सच की गूंज"}
       whatsappNumber={brand?.socialHandles?.whatsapp || "918962678915"}
+      socialLinks={brand?.socialHandles ?? undefined}
       reporterLoggedIn={user?.role === "reporter"}
     >
       {/* Hero Section */}

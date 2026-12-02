@@ -3,15 +3,19 @@
 import { useState } from "react";
 import { Player } from "@remotion/player";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Layers, Upload } from "lucide-react";
+import { Download, Film, Layers } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { VideoTemplateEngine, type VideoTemplateCode } from "@/remotion/video/VideoTemplateEngine";
+import {
+  VideoTemplateEngine,
+  type VideoTemplateCode,
+} from "@/remotion/video/VideoTemplateEngine";
 import { DEFAULT_BRAND_PROPS } from "@/remotion/types";
-import { createTemplateSchema, type TemplateConfigJson } from "@/lib/validation/template";
+import type { TemplateConfigJson } from "@/lib/validation/template";
+import { downloadToDevice } from "@/lib/download-client";
 
 interface SavedTemplate {
   id: string;
@@ -25,11 +29,19 @@ interface SavedTemplate {
   } | null;
 }
 
+interface RenderJobItem {
+  id: string;
+  status: string;
+  progress: number;
+  export: { fileName: string; downloadUrl: string } | null;
+}
+
 export function TemplateStudio() {
   const queryClient = useQueryClient();
   const [code, setCode] = useState("V1_CUSTOM");
   const [name, setName] = useState("Goonj Breaking Custom");
   const [status, setStatus] = useState<"draft" | "published">("draft");
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [config, setConfig] = useState<TemplateConfigJson>({
     baseCode: "V1",
     primaryColor: "#1D4ED8",
@@ -42,13 +54,26 @@ export function TemplateStudio() {
     showWatermark: true,
     safePaddingPx: 36,
   });
-  const [importError, setImportError] = useState<string | null>(null);
 
   const { data } = useQuery<{ templates: SavedTemplate[] }>({
     queryKey: ["admin-templates"],
     queryFn: async () => {
       const res = await fetch("/api/templates");
       if (!res.ok) throw new Error("Failed to load templates");
+      return res.json();
+    },
+  });
+
+  const { data: jobStatus } = useQuery<{ job: RenderJobItem; export: RenderJobItem["export"] }>({
+    queryKey: ["template-render-job", activeJobId],
+    enabled: Boolean(activeJobId),
+    refetchInterval: (q) => {
+      const st = q.state.data?.job?.status;
+      return st === "done" || st === "failed" || st === "cancelled" ? false : 3000;
+    },
+    queryFn: async () => {
+      const res = await fetch(`/api/render/${activeJobId}`);
+      if (!res.ok) throw new Error("Failed to poll");
       return res.json();
     },
   });
@@ -70,41 +95,50 @@ export function TemplateStudio() {
       if (!res.ok) throw new Error(json.error ?? "Failed to save template");
       return json;
     },
-    onSuccess: () => {
+    onSuccess: (_, nextStatus) => {
+      if (nextStatus) setStatus(nextStatus);
       queryClient.invalidateQueries({ queryKey: ["admin-templates"] });
     },
   });
 
-  const exportJson = () => {
-    const payload = { code, name, kind: "video", status, config };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${code.toLowerCase()}.template.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const previewProps = {
+    templateCode: config.baseCode as VideoTemplateCode,
+    aspectRatio: "9:16" as const,
+    headline: "जयपुर में तेज़ बारिश: मुख्य सड़कों पर भरा पानी, प्रशासन अलर्ट",
+    tickerText: config.showTicker
+      ? "ताज़ा अपडेट: गूंज न्यूज़ पर सबसे तेज़ और विश्वसनीय ख़बरें"
+      : "",
+    location: config.showLocation ? "जयपुर" : "",
+    dateText: "01 दिसंबर 2026",
+    reporterName: "गूंज डेस्क",
+    showReporterCredit: config.showReporterCredit,
+    scenes: [],
+    brand: {
+      ...DEFAULT_BRAND_PROPS,
+      primaryColor: config.primaryColor,
+      accentColor: config.accentColor,
+    },
   };
 
-  const handleImportJson = async (file: File) => {
-    setImportError(null);
-    try {
-      const raw = JSON.parse(await file.text());
-      const parsed = createTemplateSchema.safeParse(raw);
-      if (!parsed.success) {
-        setImportError(parsed.error.issues[0]?.message ?? "Invalid template JSON");
-        return;
-      }
-      setCode(parsed.data.code);
-      setName(parsed.data.name);
-      setStatus(parsed.data.status);
-      setConfig(parsed.data.config);
-    } catch {
-      setImportError("Invalid JSON file");
-    }
-  };
+  const renderOutputMutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/render", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          compositionId: "GoonjVideoProject",
+          kind: "video",
+          aspectRatio: "9:16",
+          format: "mp4",
+          inputProps: previewProps,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Render failed");
+      return json.job.id as string;
+    },
+    onSuccess: (jobId) => setActiveJobId(jobId),
+  });
 
   return (
     <div className="space-y-6">
@@ -113,37 +147,44 @@ export function TemplateStudio() {
           <Layers className="h-6 w-6 text-primary" />
           Template Studio
         </h1>
-        <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={exportJson}>
-            <Download className="h-4 w-4" />
-            Export JSON
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="accent"
+            disabled={renderOutputMutation.isPending}
+            onClick={() => renderOutputMutation.mutate()}
+          >
+            <Film className="h-4 w-4" />
+            {renderOutputMutation.isPending ? "Starting..." : "Render Output (MP4)"}
           </Button>
-          <label className="inline-flex items-center gap-1.5 cursor-pointer rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium hover:bg-muted">
-            <Upload className="h-4 w-4" />
-            <span>Import JSON</span>
-            <input
-              type="file"
-              accept="application/json"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void handleImportJson(f);
-              }}
-            />
-          </label>
+          {jobStatus?.job?.status === "done" && jobStatus.export && (
+            <Button
+              size="sm"
+              variant="default"
+              onClick={() =>
+                void downloadToDevice(
+                  jobStatus.export!.downloadUrl,
+                  jobStatus.export!.fileName
+                )
+              }
+            >
+              <Download className="h-4 w-4" />
+              Save to Device
+            </Button>
+          )}
         </div>
       </div>
 
-      {importError && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-          {importError}
+      {activeJobId && jobStatus?.job && jobStatus.job.status !== "done" && (
+        <div className="rounded-lg border border-primary/30 bg-primary/10 px-4 py-2 text-xs">
+          Rendering output: {jobStatus.job.status.toUpperCase()} ({jobStatus.job.progress}%)
         </div>
       )}
 
       <div className="grid gap-6 lg:grid-cols-12">
         <Card className="lg:col-span-5">
           <CardHeader>
-            <CardTitle className="text-base">Customize Preset (Safe JSON Config)</CardTitle>
+            <CardTitle className="text-base">Customize Preset</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4 text-sm">
             <div className="grid grid-cols-2 gap-3">
@@ -266,24 +307,7 @@ export function TemplateStudio() {
               <div className="w-full max-w-[340px] overflow-hidden rounded-xl border border-border shadow">
                 <Player
                   component={VideoTemplateEngine}
-                  inputProps={{
-                    templateCode: config.baseCode as VideoTemplateCode,
-                    aspectRatio: "9:16" as const,
-                    headline: "जयपुर में तेज़ बारिश: मुख्य सड़कों पर भरा पानी, प्रशासन अलर्ट",
-                    tickerText: config.showTicker
-                      ? "ताज़ा अपडेट: गूंज न्यूज़ पर सबसे तेज़ और विश्वसनीय ख़बरें"
-                      : "",
-                    location: config.showLocation ? "जयपुर" : "",
-                    dateText: "01 दिसंबर 2026",
-                    reporterName: "गूंज डेस्क",
-                    showReporterCredit: config.showReporterCredit,
-                    scenes: [],
-                    brand: {
-                      ...DEFAULT_BRAND_PROPS,
-                      primaryColor: config.primaryColor,
-                      accentColor: config.accentColor,
-                    },
-                  }}
+                  inputProps={previewProps}
                   durationInFrames={150}
                   compositionWidth={1080}
                   compositionHeight={1920}
