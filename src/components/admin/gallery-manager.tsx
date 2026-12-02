@@ -29,7 +29,8 @@ export function GalleryManager() {
   const [category, setCategory] = useState("General");
   const [mediaUrl, setMediaUrl] = useState("");
   const [publicId, setPublicId] = useState("");
-  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [editDrafts, setEditDrafts] = useState<Record<string, GalleryRow>>({});
 
   const { data, isLoading } = useQuery<{ items: GalleryRow[] }>({
@@ -136,15 +137,15 @@ export function GalleryManager() {
               <Input value={category} onChange={(e) => setCategory(e.target.value)} />
             </div>
             <div className="space-y-1">
-              <Label>Upload File to Cloudinary</Label>
-              <label className="flex h-10 items-center gap-2 cursor-pointer rounded-lg border border-border bg-card px-3 text-xs font-medium hover:bg-muted">
+              <Label>Select from Device Gallery *</Label>
+              <label className="flex h-10 items-center gap-2 cursor-pointer rounded-lg border border-dashed border-primary/50 bg-primary/5 px-3 text-xs font-medium hover:bg-primary/10">
                 <Upload className="h-4 w-4 text-primary" />
                 <span>
-                  {uploading
-                    ? "Uploading..."
+                  {uploadProgress !== null
+                    ? `Uploading (${uploadProgress}%)...`
                     : mediaUrl
-                      ? "Uploaded ✓"
-                      : `Choose ${kind.toUpperCase()} file`}
+                      ? "Uploaded from Device ✓ (Tap to change)"
+                      : `Choose ${kind.toUpperCase()} from Device`}
                 </span>
                 <input
                   type="file"
@@ -159,27 +160,29 @@ export function GalleryManager() {
                   onChange={async (e) => {
                     const f = e.target.files?.[0];
                     if (!f) return;
-                    setUploading(true);
+                    setUploadError(null);
+                    setUploadProgress(0);
                     try {
-                      const res = await uploadFileToCloudinary({ file: f });
+                      const res = await uploadFileToCloudinary({
+                        file: f,
+                        onProgress: (pct) => setUploadProgress(pct),
+                      });
                       setMediaUrl(res.playbackUrl || res.originalUrl);
                       setPublicId(res.cloudinaryPublicId);
+                    } catch (err) {
+                      setUploadError(
+                        err instanceof Error ? err.message : "Upload failed"
+                      );
                     } finally {
-                      setUploading(false);
+                      setUploadProgress(null);
                     }
                   }}
                 />
               </label>
+              {uploadError && (
+                <p className="text-xs text-destructive">{uploadError}</p>
+              )}
             </div>
-          </div>
-
-          <div className="space-y-1">
-            <Label>Or Paste Media URL</Label>
-            <Input
-              placeholder="https://..."
-              value={mediaUrl}
-              onChange={(e) => setMediaUrl(e.target.value)}
-            />
           </div>
 
           <div className="space-y-1">

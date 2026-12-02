@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { Player } from "@remotion/player";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Film, Image as ImageIcon, RefreshCw, X } from "lucide-react";
+import { Download, Film, Image as ImageIcon, RefreshCw, Trash2, Upload, X } from "lucide-react";
+import { uploadFileToCloudinary } from "@/lib/upload-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -56,6 +57,8 @@ export function FlyerStudio() {
   const [videoUrl, setVideoUrl] = useState("");
   const [voiceoverUrl, setVoiceoverUrl] = useState("");
   const [sponsorText, setSponsorText] = useState("");
+  const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
 
   const dims = getDimensions(aspectRatio);
 
@@ -279,31 +282,143 @@ export function FlyerStudio() {
             </div>
 
             <div className="space-y-1.5">
-              <Label>Image URL (Cloudinary)</Label>
-              <Input
-                placeholder="https://res.cloudinary.com/..."
-                value={imageUrl}
-                onChange={(e) => setImageUrl(e.target.value)}
-              />
+              <Label>Photo from Device Gallery</Label>
+              <div className="flex items-center gap-2">
+                <label className="flex-1 flex h-10 items-center gap-2 cursor-pointer rounded-lg border border-dashed border-primary/50 bg-primary/5 px-3 text-xs font-medium hover:bg-primary/10">
+                  <Upload className="h-4 w-4 text-primary" />
+                  <span>
+                    {uploadingSlot === "image"
+                      ? `Uploading (${uploadProgress}%)...`
+                      : imageUrl
+                        ? "Photo Selected ✓ (Tap to change)"
+                        : "Choose Photo from Device"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      setUploadingSlot("image");
+                      setUploadProgress(0);
+                      try {
+                        const res = await uploadFileToCloudinary({
+                          file: f,
+                          onProgress: (p) => setUploadProgress(p),
+                        });
+                        setImageUrl(res.originalUrl);
+                      } finally {
+                        setUploadingSlot(null);
+                      }
+                    }}
+                  />
+                </label>
+                {imageUrl && (
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    onClick={() => setImageUrl("")}
+                  >
+                    <Trash2 className="h-4 w-4 text-destructive" />
+                  </Button>
+                )}
+              </div>
             </div>
 
             {mode === "video_v1" && (
               <>
                 <div className="space-y-1.5">
-                  <Label>Phone Video URL (H.264 MP4)</Label>
-                  <Input
-                    placeholder="https://res.cloudinary.com/..."
-                    value={videoUrl}
-                    onChange={(e) => setVideoUrl(e.target.value)}
-                  />
+                  <Label>Video from Device Gallery</Label>
+                  <div className="flex items-center gap-2">
+                    <label className="flex-1 flex h-10 items-center gap-2 cursor-pointer rounded-lg border border-dashed border-primary/50 bg-primary/5 px-3 text-xs font-medium hover:bg-primary/10">
+                      <Upload className="h-4 w-4 text-primary" />
+                      <span>
+                        {uploadingSlot === "video"
+                          ? `Uploading (${uploadProgress}%)...`
+                          : videoUrl
+                            ? "Video Selected ✓ (Tap to change)"
+                            : "Choose Video from Device"}
+                      </span>
+                      <input
+                        type="file"
+                        accept="video/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          setUploadingSlot("video");
+                          setUploadProgress(0);
+                          try {
+                            const res = await uploadFileToCloudinary({
+                              file: f,
+                              onProgress: (p) => setUploadProgress(p),
+                            });
+                            setVideoUrl(res.playbackUrl || res.originalUrl);
+                          } finally {
+                            setUploadingSlot(null);
+                          }
+                        }}
+                      />
+                    </label>
+                    {videoUrl && (
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        onClick={() => setVideoUrl("")}
+                      >
+                        <Trash2 className="h-4 w-4 text-destructive" />
+                      </Button>
+                    )}
+                  </div>
                 </div>
+
                 <div className="space-y-1.5">
-                  <Label>Voiceover Audio URL</Label>
-                  <Input
-                    placeholder="https://res.cloudinary.com/..."
-                    value={voiceoverUrl}
-                    onChange={(e) => setVoiceoverUrl(e.target.value)}
-                  />
+                  <Label>Voiceover Audio from Device</Label>
+                  <div className="flex items-center gap-2">
+                    <label className="flex-1 flex h-10 items-center gap-2 cursor-pointer rounded-lg border border-dashed border-primary/50 bg-primary/5 px-3 text-xs font-medium hover:bg-primary/10">
+                      <Upload className="h-4 w-4 text-primary" />
+                      <span>
+                        {uploadingSlot === "audio"
+                          ? `Uploading (${uploadProgress}%)...`
+                          : voiceoverUrl
+                            ? "Audio Selected ✓ (Tap to change)"
+                            : "Choose Audio from Device"}
+                      </span>
+                      <input
+                        type="file"
+                        accept="audio/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          setUploadingSlot("audio");
+                          setUploadProgress(0);
+                          try {
+                            const res = await uploadFileToCloudinary({
+                              file: f,
+                              onProgress: (p) => setUploadProgress(p),
+                            });
+                            setVoiceoverUrl(res.originalUrl);
+                          } finally {
+                            setUploadingSlot(null);
+                          }
+                        }}
+                      />
+                    </label>
+                    {voiceoverUrl && (
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        onClick={() => setVoiceoverUrl("")}
+                      >
+                        <Trash2 className="h-4 w-4 text-destructive" />
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </>
             )}

@@ -136,17 +136,24 @@ export function WebsiteCms() {
               />
             </div>
 
-            <div className="space-y-1.5">
-              <Label>Hero Image URL (or upload new image)</Label>
-              <div className="flex flex-wrap gap-2">
-                <Input
-                  className="flex-1"
-                  value={current.heroImageUrl}
-                  onChange={(e) => updateCurrent({ heroImageUrl: e.target.value })}
-                />
-                <label className="inline-flex items-center gap-1.5 cursor-pointer rounded-lg border border-border bg-card px-3 py-2 text-xs font-medium hover:bg-muted">
-                  <Upload className="h-3.5 w-3.5" />
-                  <span>{uploading ? "Uploading..." : "Upload Image"}</span>
+            <div className="space-y-2">
+              <Label>Hero Image (From Device Gallery)</Label>
+              <div className="flex flex-wrap items-center gap-3">
+                {current.heroImageUrl && (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={current.heroImageUrl}
+                    alt="Hero preview"
+                    className="h-16 w-28 rounded-lg object-cover border border-border"
+                  />
+                )}
+                <label className="inline-flex items-center gap-1.5 cursor-pointer rounded-lg border border-dashed border-primary/50 bg-primary/5 px-4 py-2.5 text-xs font-medium hover:bg-primary/10">
+                  <Upload className="h-4 w-4 text-primary" />
+                  <span>
+                    {uploading
+                      ? "Uploading..."
+                      : "Choose Hero Photo from Device"}
+                  </span>
                   <input
                     type="file"
                     accept="image/*"
