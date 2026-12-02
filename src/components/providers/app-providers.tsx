@@ -7,6 +7,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
+import { useRouter } from "next/navigation";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { dictionaries, type Dictionary, type Locale } from "@/lib/i18n/dictionaries";
 
@@ -45,6 +46,7 @@ function getThemeSnapshot(): Theme {
 }
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -74,6 +76,10 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   }, [theme]);
 
   useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+
+  useEffect(() => {
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {
         // Ignore SW registration failure in unsupported environments
@@ -83,7 +89,9 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
 
   const setLocale = (loc: Locale) => {
     localStorage.setItem("goonj_locale", loc);
+    document.cookie = `goonj_locale=${loc}; path=/; max-age=31536000; SameSite=Lax`;
     notifyPrefs();
+    router.refresh();
   };
 
   const toggleTheme = () => {

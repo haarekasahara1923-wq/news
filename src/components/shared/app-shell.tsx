@@ -77,16 +77,16 @@ export function AppShell({ user, children }: AppShellProps) {
     user?.role === "admin"
       ? [
           { href: "/admin", label: t.dashboard, icon: LayoutDashboard },
-          { href: "/admin/news-desk", label: "News Desk", icon: Newspaper },
-          { href: "/admin/quick-add", label: "Quick Add", icon: PlusSquare },
-          { href: "/admin/flyer-studio", label: "Flyers & Render", icon: Palette },
-          { href: "/admin/templates", label: "Templates", icon: Palette },
-          { href: "/admin/libraries", label: "Libraries", icon: Newspaper },
-          { href: "/admin/archive", label: "Archive", icon: Newspaper },
-          { href: "/admin/website", label: "Website CMS", icon: Globe },
-          { href: "/admin/gallery", label: "Gallery CMS", icon: Palette },
-          { href: "/admin/guidelines", label: "Guidelines", icon: Info },
-          { href: "/admin/settings", label: "Settings", icon: Info },
+          { href: "/admin/news-desk", label: t.newsDesk, icon: Newspaper },
+          { href: "/admin/quick-add", label: t.quickAdd, icon: PlusSquare },
+          { href: "/admin/flyer-studio", label: t.flyerStudio, icon: Palette },
+          { href: "/admin/templates", label: t.templates, icon: Palette },
+          { href: "/admin/libraries", label: t.libraries, icon: Newspaper },
+          { href: "/admin/archive", label: t.archive, icon: Newspaper },
+          { href: "/admin/website", label: t.websiteCms, icon: Globe },
+          { href: "/admin/gallery", label: t.galleryCms, icon: Palette },
+          { href: "/admin/guidelines", label: t.guidelines, icon: Info },
+          { href: "/admin/settings", label: t.settings, icon: Info },
           { href: "/admin/reporters", label: t.reporters, icon: Users },
           { href: "/admin/branding", label: t.branding, icon: Palette },
           { href: "/about", label: t.about, icon: Info },
@@ -101,14 +101,14 @@ export function AppShell({ user, children }: AppShellProps) {
   const mobileBottomItems =
     user?.role === "admin"
       ? [
-          { href: "/admin", label: "Home", icon: LayoutDashboard },
-          { href: "/admin/news-desk", label: "Desk", icon: Newspaper },
-          { href: "/admin/quick-add", label: "Quick Add", icon: PlusSquare },
-          { href: "/admin/website", label: "Website", icon: Globe },
+          { href: "/admin", label: t.home, icon: LayoutDashboard },
+          { href: "/admin/news-desk", label: t.newsDesk, icon: Newspaper },
+          { href: "/admin/quick-add", label: t.quickAdd, icon: PlusSquare },
+          { href: "/admin/website", label: t.websiteCms, icon: Globe },
         ]
       : [
-          { href: "/reporter", label: "Portal", icon: Newspaper },
-          { href: "/about", label: "About", icon: Info },
+          { href: "/reporter", label: t.reporterPortal, icon: Newspaper },
+          { href: "/about", label: t.about, icon: Info },
         ];
 
   return (

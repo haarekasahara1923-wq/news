@@ -20,6 +20,7 @@ import {
   users,
 } from "@/db";
 import { getMonthlySpendStatus } from "@/lib/ai/text-engine";
+import { getServerI18n } from "@/lib/i18n/server";
 import { AppShell } from "@/components/shared/app-shell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ export const instant = false;
 
 export default async function AdminDashboardPage() {
   const admin = await requirePageUser("admin");
+  const { t } = await getServerI18n();
   const db = getDb();
 
   const [pendingReporters] = await db
@@ -71,37 +73,37 @@ export default async function AdminDashboardPage() {
 
   const cards = [
     {
-      label: "Pending Reporters",
+      label: t.pendingReporters,
       value: Number(pendingReporters?.total ?? 0),
       icon: Users,
       href: "/admin/reporters",
     },
     {
-      label: "New Submissions",
+      label: t.newSubmissions,
       value: Number(newSubmissions?.total ?? 0),
       icon: Newspaper,
       href: "/admin/news-desk",
     },
     {
-      label: "Draft Projects",
+      label: t.draftProjects,
       value: Number(draftProjects?.total ?? 0),
       icon: Clock,
       href: "/admin/news-desk",
     },
     {
-      label: "Active / Failed Renders",
+      label: t.activeFailedRenders,
       value: `${Number(activeRenders?.total ?? 0)} / ${Number(failedRenders?.total ?? 0)}`,
       icon: Film,
       href: "/admin/flyer-studio",
     },
     {
-      label: "Total Exports",
+      label: t.totalExports,
       value: Number(totalExports?.total ?? 0),
       icon: Archive,
       href: "/admin/archive",
     },
     {
-      label: "Monthly AI Spend",
+      label: t.monthlyAiSpend,
       value: `$${spend.spentUsd.toFixed(2)} / $${spend.budgetUsd}`,
       icon: DollarSign,
       href: "/admin/settings",
@@ -114,29 +116,29 @@ export default async function AdminDashboardPage() {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">
-              Admin Newsroom Dashboard
+              {t.adminDashboardTitle}
             </h1>
             <p className="text-sm text-muted-foreground">
-              Welcome back, {admin.name} ({admin.mobile})
+              {t.welcomeBack}, {admin.name} ({admin.mobile})
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Link href="/admin/news-desk">
-              <Button variant="default">News Desk</Button>
+              <Button variant="default">{t.newsDesk}</Button>
             </Link>
             <Link href="/admin/quick-add">
-              <Button variant="accent">Quick Add</Button>
+              <Button variant="accent">{t.quickAdd}</Button>
             </Link>
             <Link href="/admin/flyer-studio">
               <Button variant="outline">
                 <Palette className="h-4 w-4" />
-                Flyers & Render
+                {t.flyerStudio}
               </Button>
             </Link>
             <Link href="/admin/settings">
               <Button variant="outline">
                 <Settings className="h-4 w-4" />
-                Settings
+                {t.settings}
               </Button>
             </Link>
           </div>

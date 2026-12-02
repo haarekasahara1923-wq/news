@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight, CheckCircle2, Image as ImageIcon, Newspaper, Users } from "lucide-react";
 import { getVerifiedUser } from "@/lib/auth-guard";
 import { getPublicBrand, getPublishedGallery, getSitePage } from "@/lib/cms";
+import { getServerI18n } from "@/lib/i18n/server";
 import { PublicShell } from "@/components/public/public-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -10,9 +11,10 @@ import { Badge } from "@/components/ui/badge";
 export const instant = false;
 
 export default async function HomePage() {
+  const { locale, t } = await getServerI18n();
   const [user, page, gallery, brand] = await Promise.all([
     getVerifiedUser().catch(() => null),
-    getSitePage("home"),
+    getSitePage("home", locale),
     getPublishedGallery(6),
     getPublicBrand(),
   ]);
@@ -83,7 +85,7 @@ export default async function HomePage() {
           <div className="max-w-2xl space-y-2">
             <h2 className="text-2xl font-bold tracking-tight flex items-center gap-2">
               <Newspaper className="h-5 w-5 text-primary" />
-              हमारी पत्रकारिता के स्तंभ
+              {t.pillarsTitle}
             </h2>
             <p className="text-sm text-muted-foreground">{page.body}</p>
           </div>
@@ -110,15 +112,15 @@ export default async function HomePage() {
           <div className="flex items-center justify-between gap-4">
             <div>
               <h2 className="text-2xl font-bold tracking-tight">
-                ताज़ा गैलरी (Photos, Videos & Bulletins)
+                {t.latestGalleryTitle}
               </h2>
               <p className="text-sm text-muted-foreground">
-                न्यूज़ रूम से सीधे प्रकाशित चुनिंदा दृश्य और बुलेटिन
+                {t.latestGallerySubtitle}
               </p>
             </div>
             <Link href="/gallery">
               <Button variant="outline" size="sm">
-                View All <ArrowRight className="h-3.5 w-3.5" />
+                {t.viewAll} <ArrowRight className="h-3.5 w-3.5" />
               </Button>
             </Link>
           </div>

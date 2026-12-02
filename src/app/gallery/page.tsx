@@ -1,11 +1,13 @@
 import { getVerifiedUser } from "@/lib/auth-guard";
 import { getPublicBrand, getPublishedGallery } from "@/lib/cms";
+import { getServerI18n } from "@/lib/i18n/server";
 import { PublicShell } from "@/components/public/public-shell";
 import { GalleryBrowser } from "@/components/public/gallery-browser";
 
 export const instant = false;
 
 export default async function GalleryPage() {
+  const { t } = await getServerI18n();
   const [user, items, brand] = await Promise.all([
     getVerifiedUser().catch(() => null),
     getPublishedGallery(100),
@@ -23,10 +25,10 @@ export default async function GalleryPage() {
       <div className="mx-auto max-w-6xl px-4 py-12 space-y-8">
         <div className="space-y-2">
           <h1 className="text-3xl font-extrabold tracking-tight">
-            Goonj Media Gallery
+            {t.galleryTitle}
           </h1>
           <p className="text-sm text-muted-foreground">
-            Photos, Videos, and PDF News Bulletins published by Goonj News Desk.
+            {t.gallerySubtitle}
           </p>
         </div>
 

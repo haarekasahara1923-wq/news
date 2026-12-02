@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Download, ExternalLink, FileText, Film, Image as ImageIcon } from "lucide-react";
+import { useApp } from "@/components/providers/app-providers";
 import { downloadToDevice } from "@/lib/download-client";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +19,7 @@ export interface PublicGalleryItem {
 }
 
 export function GalleryBrowser({ items }: { items: PublicGalleryItem[] }) {
+  const { t } = useApp();
   const [filter, setFilter] = useState<"all" | "image" | "video" | "pdf">("all");
 
   const filtered = items.filter((it) => filter === "all" || it.kind === filter);
@@ -27,10 +29,10 @@ export function GalleryBrowser({ items }: { items: PublicGalleryItem[] }) {
       <div className="flex flex-wrap gap-2">
         {(
           [
-            { key: "all", label: "All Media" },
-            { key: "image", label: "Photos" },
-            { key: "video", label: "Videos" },
-            { key: "pdf", label: "PDF Bulletins" },
+            { key: "all", label: t.allMedia },
+            { key: "image", label: t.photos },
+            { key: "video", label: t.videos },
+            { key: "pdf", label: t.pdfBulletins },
           ] as const
         ).map((tab) => (
           <Button
@@ -47,7 +49,7 @@ export function GalleryBrowser({ items }: { items: PublicGalleryItem[] }) {
       {filtered.length === 0 ? (
         <Card>
           <CardContent className="py-14 text-center text-sm text-muted-foreground">
-            No items published in this gallery category yet.
+            {t.noGalleryItems}
           </CardContent>
         </Card>
       ) : (
@@ -108,7 +110,7 @@ export function GalleryBrowser({ items }: { items: PublicGalleryItem[] }) {
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
-                    {item.kind === "pdf" ? "Open PDF" : "Full View"}
+                    {item.kind === "pdf" ? t.openPdf : t.openFullView}
                   </a>
                   <Button
                     size="sm"
@@ -121,7 +123,7 @@ export function GalleryBrowser({ items }: { items: PublicGalleryItem[] }) {
                     }
                   >
                     <Download className="h-3.5 w-3.5" />
-                    Download
+                    {t.download}
                   </Button>
                 </div>
               </CardContent>

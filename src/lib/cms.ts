@@ -72,9 +72,74 @@ export const DEFAULT_SITE_PAGES: Record<"home" | "about" | "contact", SitePageDa
   },
 };
 
+export const DEFAULT_SITE_PAGES_EN: Record<"home" | "about" | "contact", SitePageData> = {
+  home: {
+    slug: "home",
+    title: "Voice of Truth — Every City, Every Village",
+    subtitle:
+      "Goonj News Studio is a trusted digital newsroom where verified ground-reporter stories, videos, and bulletins reach you directly.",
+    heroImageUrl: "/images/hero-newsroom.svg",
+    body: "Our editorial desk verifies facts, sources, and legal guidelines before publishing every story across YouTube, Instagram, and Facebook.",
+    extraJson: {
+      badgeText: "Goonj News Network",
+      ctaPrimary: "View Gallery",
+      ctaSecondary: "Become a Reporter",
+      highlights: [
+        {
+          title: "Fact-Checked Reporting",
+          desc: "Every news story is verified on 5W facts (What, Where, When, Who, Source) before broadcast.",
+        },
+        {
+          title: "Ground Reporters Network",
+          desc: "Direct photos, videos, and audio bytes from the field.",
+        },
+        {
+          title: "Multi-Platform Bulletins",
+          desc: "High-contrast videos and flyers tailored for YouTube, Instagram Reels, and Facebook.",
+        },
+      ],
+    },
+  },
+  about: {
+    slug: "about",
+    title: "About Us — Goonj News",
+    subtitle:
+      "A dedicated digital news network for fair, accurate, and community-first regional journalism.",
+    heroImageUrl: "/images/about-studio.svg",
+    body: "Goonj News was founded to highlight local civic issues, public accountability, education, jobs, weather alerts, and positive community stories.\n\nOur verified reporters bring ground realities without sensationalism or bias. Every submission is reviewed by our editorial desk before publication.",
+    extraJson: {
+      missionTitle: "Our Mission",
+      missionText:
+        "To deliver accurate, verified, and respectful journalism to every citizen.",
+      values: [
+        "Truthfulness & Source Verification",
+        "Privacy & Victim/Minor Protection",
+        "Clear, Accessible Journalism",
+      ],
+    },
+  },
+  contact: {
+    slug: "contact",
+    title: "Contact Us — Goonj News Desk",
+    subtitle:
+      "Reach out to our newsroom for news tips, reporter registration, advertising, or editorial feedback.",
+    heroImageUrl: "/images/contact-desk.svg",
+    body: "If you have a public-interest story, document, or suggestion, connect with our news desk using the details below.",
+    extraJson: {
+      phone: "+91 89626 78915",
+      email: "desk@goonjnews.in",
+      address: "Goonj News Studio, Media Center, India",
+      hours: "Monday – Sunday: 8:00 AM to 10:00 PM",
+    },
+  },
+};
+
 export async function getSitePage(
-  slug: "home" | "about" | "contact"
+  slug: "home" | "about" | "contact",
+  locale: "hi" | "en" = "hi"
 ): Promise<SitePageData> {
+  const fallback =
+    locale === "en" ? DEFAULT_SITE_PAGES_EN[slug] : DEFAULT_SITE_PAGES[slug];
   try {
     const db = getDb();
     const [row] = await db
@@ -83,21 +148,21 @@ export async function getSitePage(
       .where(eq(sitePages.slug, slug))
       .limit(1);
 
-    if (!row) return DEFAULT_SITE_PAGES[slug];
+    if (!row) return fallback;
 
     return {
       slug,
-      title: row.title || DEFAULT_SITE_PAGES[slug].title,
-      subtitle: row.subtitle ?? DEFAULT_SITE_PAGES[slug].subtitle,
-      heroImageUrl: row.heroImageUrl || DEFAULT_SITE_PAGES[slug].heroImageUrl,
-      body: row.body ?? DEFAULT_SITE_PAGES[slug].body,
+      title: row.title || fallback.title,
+      subtitle: row.subtitle ?? fallback.subtitle,
+      heroImageUrl: row.heroImageUrl || fallback.heroImageUrl,
+      body: row.body ?? fallback.body,
       extraJson:
         row.extraJson && Object.keys(row.extraJson).length > 0
           ? row.extraJson
-          : DEFAULT_SITE_PAGES[slug].extraJson,
+          : fallback.extraJson,
     };
   } catch {
-    return DEFAULT_SITE_PAGES[slug];
+    return fallback;
   }
 }
 

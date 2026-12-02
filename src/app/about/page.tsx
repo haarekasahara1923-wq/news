@@ -1,15 +1,17 @@
 import { CheckCircle2 } from "lucide-react";
 import { getVerifiedUser } from "@/lib/auth-guard";
 import { getPublicBrand, getSitePage } from "@/lib/cms";
+import { getServerI18n } from "@/lib/i18n/server";
 import { PublicShell } from "@/components/public/public-shell";
 import { Card, CardContent } from "@/components/ui/card";
 
 export const instant = false;
 
 export default async function AboutPage() {
+  const { locale, t } = await getServerI18n();
   const [user, page, brand] = await Promise.all([
     getVerifiedUser().catch(() => null),
-    getSitePage("about"),
+    getSitePage("about", locale),
     getPublicBrand(),
   ]);
 
@@ -65,7 +67,7 @@ export default async function AboutPage() {
 
           <Card>
             <CardContent className="p-6 space-y-3">
-              <h2 className="text-lg font-bold text-accent">हमारे मूल्य</h2>
+              <h2 className="text-lg font-bold text-accent">{t.ourValues}</h2>
               <ul className="space-y-2 text-sm">
                 {(extra.values ?? []).map((v, i) => (
                   <li key={i} className="flex items-center gap-2">
