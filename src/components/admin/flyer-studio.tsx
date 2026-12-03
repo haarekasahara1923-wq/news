@@ -1,11 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Player } from "@remotion/player";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Film, Image as ImageIcon, RefreshCw, Trash2, Upload, X } from "lucide-react";
-import { uploadFileToCloudinary } from "@/lib/upload-client";
-import { downloadToDevice } from "@/lib/download-client";
+import {
+  CheckCircle2,
+  Download,
+  Film,
+  Image as ImageIcon,
+  RefreshCw,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,6 +28,11 @@ import {
   type AspectRatio,
   type FlyerCode,
 } from "@/remotion/types";
+import { uploadFileToCloudinary } from "@/lib/upload-client";
+import {
+  captureElementToDevice,
+  downloadToDevice,
+} from "@/lib/download-client";
 
 interface RenderJobRow {
   id: string;
@@ -39,6 +51,7 @@ interface RenderJobRow {
 
 export function FlyerStudio() {
   const queryClient = useQueryClient();
+  const flyerPreviewRef = useRef<HTMLDivElement | null>(null);
   const [mode, setMode] = useState<"flyer" | "video_v1">("flyer");
   const [templateCode, setTemplateCode] = useState<FlyerCode>("F1");
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("1:1");
@@ -60,6 +73,9 @@ export function FlyerStudio() {
   const [sponsorText, setSponsorText] = useState("");
   const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [flyerExporting, setFlyerExporting] = useState(false);
+  const [flyerSavedMsg, setFlyerSavedMsg] = useState<string | null>(null);
+  const [flyerError, setFlyerError] = useState<string | null>(null);
 
   const dims = getDimensions(aspectRatio);
 
@@ -104,32 +120,54 @@ export function FlyerStudio() {
     refetchInterval: 4000,
   });
 
-  const renderMutation = useMutation({
+  const handleDownloadFlyerDirect = async () => {
+    if (!flyerPreviewRef.current) return;
+    setFlyerError(null);
+    setFlyerSavedMsg(null);
+    setFlyerExporting(true);
+    try {
+      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+      const ratioTag = aspectRatio.replace(":", "x");
+      const fileName = `goonj_${dateStr}_${templateCode.toLowerCase()}_${ratioTag}.${format}`;
+      await captureElementToDevice(flyerPreviewRef.current, fileName, format);
+      setFlyerSavedMsg(`Saved ${fileName} to your device!`);
+    } catch (err) {
+      setFlyerError(
+        err instanceof Error ? err.message : "Could not save flyer image"
+      );
+    } finally {
+      setFlyerExporting(false);
+    }
+  };
+
+  const renderVideoMutation = useMutation({
     mutationFn: async () => {
       const res = await fetch("/api/render", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          mode === "flyer"
-            ? {
-                compositionId: "GoonjFlyer",
-                kind: "flyer",
-                aspectRatio,
-                format,
-                inputProps: flyerProps,
-              }
-            : {
-                compositionId: "GoonjVideoV1",
-                kind: "video",
-                aspectRatio: videoProps.aspectRatio,
-                format: "mp4",
-                inputProps: videoProps,
-              }
-        ),
+        body: JSON.stringify({
+          compositionId: "GoonjVideoV1",
+          kind: "video",
+          aspectRatio: videoProps.aspectRatio,
+          format: "mp4",
+          inputProps: videoProps,
+        }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to start render");
-      return json;
+      const rawText = await res.text();
+      let parsed: { error?: string } = {};
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        throw new Error(
+          res.ok
+            ? "Unexpected response from video renderer"
+            : "Video render requires Vercel Blob & Sandbox tokens configured in Vercel."
+        );
+      }
+      if (!res.ok) {
+        throw new Error(parsed.error || "Video render failed");
+      }
+      return parsed;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["render-jobs"] });
@@ -224,14 +262,14 @@ export function FlyerStudio() {
 
               {mode === "flyer" && (
                 <div className="space-y-1.5">
-                  <Label>Format</Label>
+                  <Label>Output Format</Label>
                   <select
                     className="flex h-10 w-full rounded-lg border border-border bg-card px-3 py-2 text-sm"
                     value={format}
                     onChange={(e) => setFormat(e.target.value as "png" | "jpg")}
                   >
-                    <option value="png">PNG</option>
-                    <option value="jpg">JPG</option>
+                    <option value="png">PNG Image</option>
+                    <option value="jpg">JPG Image</option>
                   </select>
                 </div>
               )}
@@ -435,23 +473,48 @@ export function FlyerStudio() {
               </div>
             )}
 
-            {renderMutation.isError && (
+            {flyerError && (
+              <p className="text-xs text-destructive">{flyerError}</p>
+            )}
+            {flyerSavedMsg && (
+              <p className="text-xs text-emerald-600 flex items-center gap-1 font-medium">
+                <CheckCircle2 className="h-4 w-4" />
+                {flyerSavedMsg}
+              </p>
+            )}
+            {mode === "video_v1" && renderVideoMutation.isError && (
               <p className="text-xs text-destructive">
-                {(renderMutation.error as Error).message}
+                {(renderVideoMutation.error as Error).message}
               </p>
             )}
 
-            <Button
-              type="button"
-              variant="accent"
-              className="w-full"
-              disabled={renderMutation.isPending}
-              onClick={() => renderMutation.mutate()}
-            >
-              {renderMutation.isPending
-                ? "Starting Sandbox Render..."
-                : `Render ${mode === "flyer" ? format.toUpperCase() : "MP4"} on Vercel Sandbox`}
-            </Button>
+            {mode === "flyer" ? (
+              <Button
+                type="button"
+                variant="accent"
+                className="w-full"
+                disabled={flyerExporting}
+                onClick={() => void handleDownloadFlyerDirect()}
+              >
+                <Download className="h-4 w-4" />
+                {flyerExporting
+                  ? "Saving Flyer..."
+                  : `Render & Save Flyer (${format.toUpperCase()})`}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="accent"
+                className="w-full"
+                disabled={renderVideoMutation.isPending}
+                onClick={() => renderVideoMutation.mutate()}
+              >
+                <Film className="h-4 w-4" />
+                {renderVideoMutation.isPending
+                  ? "Starting Video Render..."
+                  : "Render & Save MP4 Video"}
+              </Button>
+            )}
           </CardContent>
         </Card>
 
@@ -463,7 +526,10 @@ export function FlyerStudio() {
               </CardTitle>
             </CardHeader>
             <CardContent className="flex justify-center bg-muted/30 p-4 rounded-b-xl">
-              <div className="w-full max-w-[420px] overflow-hidden rounded-xl border border-border shadow">
+              <div
+                ref={mode === "flyer" ? flyerPreviewRef : undefined}
+                className="w-full max-w-[420px] overflow-hidden rounded-xl border border-border shadow"
+              >
                 {mode === "flyer" ? (
                   <Player
                     component={FlyerTemplate}
@@ -494,96 +560,98 @@ export function FlyerStudio() {
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Render Queue</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {(jobsData?.jobs ?? []).length === 0 ? (
-                <p className="text-xs text-muted-foreground py-4 text-center">
-                  No render jobs yet.
-                </p>
-              ) : (
-                (jobsData?.jobs ?? []).map((job) => (
-                  <div
-                    key={job.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-xs"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <Badge
-                          variant={
-                            job.status === "done"
-                              ? "success"
-                              : job.status === "failed"
-                                ? "destructive"
-                                : "default"
-                          }
-                        >
-                          {job.status.toUpperCase()} ({job.progress}%)
-                        </Badge>
-                        <span className="font-semibold">
-                          {job.compositionId} • {job.aspectRatio} •{" "}
-                          {job.format.toUpperCase()}
-                        </span>
+          {mode === "video_v1" && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Video Render Queue</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {(jobsData?.jobs ?? []).length === 0 ? (
+                  <p className="text-xs text-muted-foreground py-4 text-center">
+                    No video render jobs yet.
+                  </p>
+                ) : (
+                  (jobsData?.jobs ?? []).map((job) => (
+                    <div
+                      key={job.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-xs"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <Badge
+                            variant={
+                              job.status === "done"
+                                ? "success"
+                                : job.status === "failed"
+                                  ? "destructive"
+                                  : "default"
+                            }
+                          >
+                            {job.status.toUpperCase()} ({job.progress}%)
+                          </Badge>
+                          <span className="font-semibold">
+                            {job.compositionId} • {job.aspectRatio} •{" "}
+                            {job.format.toUpperCase()}
+                          </span>
+                        </div>
+                        {job.errorMessage && (
+                          <p className="text-destructive mt-1">{job.errorMessage}</p>
+                        )}
                       </div>
-                      {job.errorMessage && (
-                        <p className="text-destructive mt-1">{job.errorMessage}</p>
-                      )}
-                    </div>
 
-                    <div className="flex items-center gap-1.5">
-                      {job.status === "done" && job.export && (
-                        <Button
-                          size="sm"
-                          variant="default"
-                          onClick={() =>
-                            void downloadToDevice(
-                              job.export!.downloadUrl,
-                              job.export!.fileName
-                            )
-                          }
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                          Save to Device
-                        </Button>
-                      )}
-                      {(job.status === "queued" || job.status === "rendering") && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() =>
-                            jobActionMutation.mutate({
-                              jobId: job.id,
-                              action: "cancel",
-                            })
-                          }
-                        >
-                          <X className="h-3.5 w-3.5" />
-                          Cancel
-                        </Button>
-                      )}
-                      {(job.status === "failed" || job.status === "cancelled") && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() =>
-                            jobActionMutation.mutate({
-                              jobId: job.id,
-                              action: "retry",
-                            })
-                          }
-                        >
-                          <RefreshCw className="h-3.5 w-3.5" />
-                          Retry
-                        </Button>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {job.status === "done" && job.export && (
+                          <Button
+                            size="sm"
+                            variant="default"
+                            onClick={() =>
+                              void downloadToDevice(
+                                job.export!.downloadUrl,
+                                job.export!.fileName
+                              )
+                            }
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            Save to Device
+                          </Button>
+                        )}
+                        {(job.status === "queued" || job.status === "rendering") && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              jobActionMutation.mutate({
+                                jobId: job.id,
+                                action: "cancel",
+                              })
+                            }
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            Cancel
+                          </Button>
+                        )}
+                        {(job.status === "failed" || job.status === "cancelled") && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              jobActionMutation.mutate({
+                                jobId: job.id,
+                                action: "retry",
+                              })
+                            }
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            Retry
+                          </Button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          )}
         </div>
       </div>
     </div>

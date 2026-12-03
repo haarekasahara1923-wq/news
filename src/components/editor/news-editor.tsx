@@ -283,7 +283,15 @@ export function NewsEditor({ projectId }: { projectId: string }) {
               : { ...videoProps, aspectRatio: payload.ratio },
         }),
       });
-      const json = await res.json();
+      const rawText = await res.text();
+      let json: { error?: string } = {};
+      try {
+        json = JSON.parse(rawText);
+      } catch {
+        throw new Error(
+          "Render requires Vercel Blob & Sandbox tokens configured in Vercel."
+        );
+      }
       if (!res.ok) throw new Error(json.error ?? "Render failed");
       return json;
     },
