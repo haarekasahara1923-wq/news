@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Settings, ShieldCheck } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { isPolotnoTrialEnabled } from "@/lib/design-engine/polotno/converter";
 
 interface SettingsData {
   spend: {
@@ -92,6 +93,27 @@ export function SettingsView() {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Canvas Editor Engine</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          <div className="flex items-center justify-between">
+            <span>Active Engine</span>
+            <Badge variant="default">
+              {isPolotnoTrialEnabled()
+                ? "Konva + Polotno TRIAL (Preview Only)"
+                : "Konva (Production Default)"}
+            </Badge>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Konva + react-konva is the open-source production canvas engine.
+            Polotno evaluation mode is strictly restricted to non-production
+            Vercel Preview deployments.
+          </p>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

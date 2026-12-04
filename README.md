@@ -58,3 +58,12 @@ Single-channel newsroom editor and reporter portal for **Goonj** (YouTube, Insta
    - **Android Chrome**: Install PWA → Share from WhatsApp directly to **Goonj** (`/admin/quick-add?shared=1`).
    - **iPhone Safari**: Add to Home Screen → use gallery upload in Quick Add / Reporter Portal.
    - **Desktop**: Install PWA from address bar and test 3-panel Editor (`/editor/[projectId]`).
+
+## Canvas Flyer & Thumbnail Editor (Konva + Polotno Preview)
+
+- **Production Engine**: `Konva` + `react-konva` (`src/lib/design-engine/konva/KonvaCanvasEditor.tsx`) loaded via `next/dynamic(..., { ssr: false })` at `/editor/[projectId]/design`.
+- **Features**: `F1`–`F12` flyer presets (`1:1`, `4:5`, `9:16`) + `YT1`–`YT4` YouTube thumbnail presets (`16:9`), Devanagari fonts, QR code generator, Brand Kit & Cloudinary Gallery integration, safe-area & snap guides, AI text rewrite, Safety Check gated cloud export (`POST /api/designs/[designId]/export`), and full-resolution PNG/JPG download.
+- **Polotno Evaluation (Preview Only)**:
+  - Keep `NEXT_PUBLIC_ENABLE_POLOTNO_TRIAL=false` and `NEXT_PUBLIC_POLOTNO_KEY=` empty in **Production**.
+  - To evaluate Polotno in a separate Vercel Preview environment, set `NEXT_PUBLIC_ENABLE_POLOTNO_TRIAL=true` and `NEXT_PUBLIC_POLOTNO_KEY=<key>` scoped strictly to **Preview** in Vercel Project Settings.
+  - Run `npm run check:polotno` in CI to ensure Polotno is never enabled or bundled in production.

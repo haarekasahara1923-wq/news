@@ -1,0 +1,2265 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type Konva from "konva";
+import QRCode from "qrcode";
+import {
+  Arrow,
+  Circle,
+  Group,
+  Image as KonvaImage,
+  Layer,
+  Line,
+  Rect,
+  RegularPolygon,
+  Stage,
+  Star,
+  Text,
+  Transformer,
+} from "react-konva";
+import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  ArrowDown,
+  ArrowUp,
+  CloudUpload,
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  Grid,
+  Hand,
+  Image as ImageIcon,
+  ImagePlus,
+  Layers,
+  LayoutTemplate,
+  Lock,
+  MousePointer2,
+  Palette,
+  QrCode,
+  Redo2,
+  Save,
+  Trash2,
+  Type,
+  Undo2,
+  Unlock,
+  Wand2,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import {
+  type BadgeLayer,
+  type DesignLayer,
+  type DesignRatio,
+  type GoonjDesign,
+  type ImageLayer,
+  type QrLayer,
+  type ShapeLayer,
+  type TextLayer,
+  bindDesignPlaceholders,
+} from "@/lib/design-engine/types";
+import {
+  FLYER_PRESETS,
+  YOUTUBE_PRESETS,
+  buildDesignFromPreset,
+  resizeDesignToRatio,
+} from "@/lib/design-engine/presets";
+import { uploadFileToCloudinary } from "@/lib/upload-client";
+
+const DEVANAGARI_FONTS = [
+  "Noto Sans Devanagari",
+  "Mukta",
+  "Hind",
+  "Poppins",
+  "Inter",
+];
+
+const BADGE_PRESETS = [
+  "ब्रेकिंग न्यूज़",
+  "LIVE",
+  "फाइल फोटो",
+  "प्रतीकात्मक तस्वीर",
+  "विज्ञापन",
+];
+
+const MAX_HISTORY = 60;
+const SAFE_MARGIN = 48;
+
+function useCorsImage(src: string): HTMLImageElement | null {
+  const [loaded, setLoaded] = useState<{
+    src: string;
+    img: HTMLImageElement;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!src) return;
+    let cancelled = false;
+    const img = new window.Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      if (!cancelled) setLoaded({ src, img });
+    };
+    img.src = src;
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
+
+  return loaded && loaded.src === src ? loaded.img : null;
+}
+
+function useQrImage(
+  url: string,
+  fgColor: string,
+  bgColor: string
+): HTMLImageElement | null {
+  const key = `${url}|${fgColor}|${bgColor}`;
+  const [loaded, setLoaded] = useState<{
+    key: string;
+    img: HTMLImageElement;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    QRCode.toDataURL(url || "https://goonjnews.in", {
+      margin: 1,
+      width: 256,
+      color: { dark: fgColor || "#0F172A", light: bgColor || "#FFFFFF" },
+    })
+      .then((dataUrl) => {
+        if (cancelled) return;
+        const img = new window.Image();
+        img.onload = () => {
+          if (!cancelled) setLoaded({ key, img });
+        };
+        img.src = dataUrl;
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [key, url, fgColor, bgColor]);
+
+  return loaded && loaded.key === key ? loaded.img : null;
+}
+
+function CanvasImageNode({
+  layer,
+  isSelected,
+  onSelect,
+  onChange,
+}: {
+  layer: ImageLayer;
+  isSelected: boolean;
+  onSelect: () => void;
+  onChange: (patch: Partial<ImageLayer>) => void;
+}) {
+  const img = useCorsImage(layer.src);
+
+  return (
+    <KonvaImage
+      id={layer.id}
+      image={img ?? undefined}
+      x={layer.x}
+      y={layer.y}
+      width={layer.width}
+      height={layer.height}
+      rotation={layer.rotation}
+      opacity={layer.opacity}
+      visible={layer.visible}
+      draggable={!layer.locked}
+      cornerRadius={layer.cornerRadius}
+      scaleX={layer.flipX ? -1 : 1}
+      scaleY={layer.flipY ? -1 : 1}
+      offsetX={layer.flipX ? layer.width : 0}
+      offsetY={layer.flipY ? layer.height : 0}
+      onClick={onSelect}
+      onTap={onSelect}
+      onDragEnd={(e) => {
+        onChange({ x: Math.round(e.target.x()), y: Math.round(e.target.y()) });
+      }}
+      onTransformEnd={(e) => {
+        const node = e.target;
+        const scaleX = Math.abs(node.scaleX());
+        const scaleY = Math.abs(node.scaleY());
+        node.scaleX(layer.flipX ? -1 : 1);
+        node.scaleY(layer.flipY ? -1 : 1);
+        onChange({
+          x: Math.round(node.x()),
+          y: Math.round(node.y()),
+          width: Math.max(20, Math.round(node.width() * scaleX)),
+          height: Math.max(20, Math.round(node.height() * scaleY)),
+          rotation: Math.round(node.rotation()),
+        });
+      }}
+      stroke={isSelected ? "#38BDF8" : undefined}
+      strokeWidth={isSelected ? 1 : 0}
+    />
+  );
+}
+
+function CanvasQrNode({
+  layer,
+  onSelect,
+  onChange,
+}: {
+  layer: QrLayer;
+  onSelect: () => void;
+  onChange: (patch: Partial<QrLayer>) => void;
+}) {
+  const img = useQrImage(layer.url, layer.fgColor, layer.bgColor);
+
+  return (
+    <KonvaImage
+      id={layer.id}
+      image={img ?? undefined}
+      x={layer.x}
+      y={layer.y}
+      width={layer.width}
+      height={layer.height}
+      rotation={layer.rotation}
+      opacity={layer.opacity}
+      visible={layer.visible}
+      draggable={!layer.locked}
+      cornerRadius={8}
+      onClick={onSelect}
+      onTap={onSelect}
+      onDragEnd={(e) =>
+        onChange({ x: Math.round(e.target.x()), y: Math.round(e.target.y()) })
+      }
+      onTransformEnd={(e) => {
+        const node = e.target;
+        const sx = Math.abs(node.scaleX());
+        const sy = Math.abs(node.scaleY());
+        node.scaleX(1);
+        node.scaleY(1);
+        const side = Math.max(60, Math.round(Math.max(node.width() * sx, node.height() * sy)));
+        onChange({
+          x: Math.round(node.x()),
+          y: Math.round(node.y()),
+          width: side,
+          height: side,
+          rotation: Math.round(node.rotation()),
+        });
+      }}
+    />
+  );
+}
+
+interface BrandKitData {
+  channelName?: string;
+  tagline?: string;
+  logoLightUrl?: string | null;
+  logoDarkUrl?: string | null;
+  watermarkUrl?: string | null;
+  primaryColor?: string;
+  accentColor?: string;
+  fontFamily?: string;
+  website?: string;
+  socialHandles?: Record<string, string>;
+}
+
+interface GalleryItemData {
+  id: string;
+  title: string;
+  kind: string;
+  mediaUrl: string;
+}
+
+export interface KonvaCanvasEditorProps {
+  designId: string;
+  initialDesign: GoonjDesign;
+  newsBindings?: Record<string, string | undefined>;
+  savingState: "idle" | "saving" | "saved" | "error";
+  onAutosave: (design: GoonjDesign) => void;
+  onSaveVersion: (design: GoonjDesign) => Promise<void>;
+}
+
+export default function KonvaCanvasEditor({
+  designId,
+  initialDesign,
+  newsBindings = {},
+  savingState,
+  onAutosave,
+  onSaveVersion,
+}: KonvaCanvasEditorProps) {
+  const [design, setDesign] = useState<GoonjDesign>(initialDesign);
+  const [history, setHistory] = useState<GoonjDesign[]>([initialDesign]);
+  const [historyIdx, setHistoryIdx] = useState<number>(0);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialDesign.layers[0]?.id ?? null
+  );
+  const [toolMode, setToolMode] = useState<"select" | "pan">("select");
+  const [leftTab, setLeftTab] = useState<
+    "layers" | "templates" | "brand" | "gallery"
+  >("layers");
+  const [mobilePane, setMobilePane] = useState<"canvas" | "panel" | "inspector">(
+    "canvas"
+  );
+  const [showGuides, setShowGuides] = useState<boolean>(true);
+  const [snapGuideX, setSnapGuideX] = useState<number | null>(null);
+  const [snapGuideY, setSnapGuideY] = useState<number | null>(null);
+  const [zoom, setZoom] = useState<number>(0.52);
+  const [stagePos, setStagePos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState<false | "png" | "jpg" | "cloud">(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
+
+  const [brandKit, setBrandKit] = useState<BrandKitData | null>(null);
+  const [galleryItems, setGalleryItems] = useState<GalleryItemData[]>([]);
+  const [aiSuggestion, setAiSuggestion] = useState<{
+    layerId: string;
+    text: string;
+  } | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+
+  const stageRef = useRef<Konva.Stage | null>(null);
+  const transformerRef = useRef<Konva.Transformer | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const maxExportRatio = useMemo(() => {
+    const raw = Number(process.env.NEXT_PUBLIC_DESIGN_MAX_EXPORT_PIXEL_RATIO ?? "2");
+    return Number.isFinite(raw) ? Math.min(3, Math.max(1, raw)) : 2;
+  }, []);
+
+  const fitToScreen = useCallback(
+    (w = design.width, h = design.height) => {
+      const el = containerRef.current;
+      if (!el) return;
+      const pad = 40;
+      const availW = Math.max(260, el.clientWidth - pad);
+      const availH = Math.max(260, el.clientHeight - pad);
+      const nextZoom = Math.min(availW / w, availH / h, 1);
+      setZoom(Number(nextZoom.toFixed(2)));
+      setStagePos({ x: 0, y: 0 });
+    },
+    [design.width, design.height]
+  );
+
+  useEffect(() => {
+    fitToScreen();
+  }, [fitToScreen]);
+
+  // Preload Devanagari fonts
+  useEffect(() => {
+    if (typeof document === "undefined" || !("fonts" in document)) return;
+    for (const font of DEVANAGARI_FONTS) {
+      document.fonts.load(`700 32px "${font}"`).catch(() => undefined);
+    }
+  }, []);
+
+  // Lazy-load Brand Kit & Gallery
+  useEffect(() => {
+    fetch("/api/admin/branding")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.branding) setBrandKit(d.branding as BrandKitData);
+      })
+      .catch(() => undefined);
+
+    fetch("/api/admin/gallery")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.items)) {
+          setGalleryItems(
+            (d.items as GalleryItemData[]).filter((i) => i.kind === "image")
+          );
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  // Attach Konva Transformer
+  useEffect(() => {
+    const tr = transformerRef.current;
+    const stage = stageRef.current;
+    if (!tr || !stage) return;
+
+    if (!selectedId || toolMode === "pan") {
+      tr.nodes([]);
+      tr.getLayer()?.batchDraw();
+      return;
+    }
+
+    const layer = design.layers.find((l) => l.id === selectedId);
+    if (!layer || layer.locked || !layer.visible) {
+      tr.nodes([]);
+      tr.getLayer()?.batchDraw();
+      return;
+    }
+
+    const node = stage.findOne(`#${selectedId}`);
+    if (node) {
+      tr.nodes([node]);
+      tr.getLayer()?.batchDraw();
+    } else {
+      tr.nodes([]);
+    }
+  }, [selectedId, design.layers, toolMode]);
+
+  const commitDesign = useCallback(
+    (updater: (prev: GoonjDesign) => GoonjDesign) => {
+      setDesign((prev) => {
+        const next = updater(prev);
+        setHistory((hist) => {
+          const sliced = hist.slice(0, historyIdx + 1);
+          const pushed = [...sliced, next].slice(-MAX_HISTORY);
+          setHistoryIdx(pushed.length - 1);
+          return pushed;
+        });
+        if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = setTimeout(() => {
+          onAutosave(next);
+        }, 900);
+        return next;
+      });
+    },
+    [historyIdx, onAutosave]
+  );
+
+  const canUndo = historyIdx > 0;
+  const canRedo = historyIdx < history.length - 1;
+
+  const undo = useCallback(() => {
+    if (historyIdx <= 0) return;
+    const nextIdx = historyIdx - 1;
+    const snap = history[nextIdx];
+    setHistoryIdx(nextIdx);
+    setDesign(snap);
+    onAutosave(snap);
+  }, [history, historyIdx, onAutosave]);
+
+  const redo = useCallback(() => {
+    if (historyIdx >= history.length - 1) return;
+    const nextIdx = historyIdx + 1;
+    const snap = history[nextIdx];
+    setHistoryIdx(nextIdx);
+    setDesign(snap);
+    onAutosave(snap);
+  }, [history, historyIdx, onAutosave]);
+
+  const updateLayer = useCallback(
+    (id: string, patch: Partial<DesignLayer>) => {
+      commitDesign((prev) => ({
+        ...prev,
+        layers: prev.layers.map((layer) =>
+          layer.id === id ? ({ ...layer, ...patch } as DesignLayer) : layer
+        ),
+      }));
+    },
+    [commitDesign]
+  );
+
+  const deleteLayer = useCallback(
+    (id: string) => {
+      commitDesign((prev) => ({
+        ...prev,
+        layers: prev.layers.filter((l) => l.id !== id),
+      }));
+      if (selectedId === id) setSelectedId(null);
+    },
+    [commitDesign, selectedId]
+  );
+
+  const duplicateLayer = useCallback(
+    (id: string) => {
+      const target = design.layers.find((l) => l.id === id);
+      if (!target) return;
+      const copy: DesignLayer = {
+        ...target,
+        id: `${target.type}-${Date.now().toString(36)}`,
+        name: `${target.name} Copy`,
+        x: target.x + 24,
+        y: target.y + 24,
+      };
+      commitDesign((prev) => ({
+        ...prev,
+        layers: [...prev.layers, copy],
+      }));
+      setSelectedId(copy.id);
+    },
+    [design.layers, commitDesign]
+  );
+
+  const moveLayerOrder = useCallback(
+    (id: string, dir: "up" | "down") => {
+      commitDesign((prev) => {
+        const idx = prev.layers.findIndex((l) => l.id === id);
+        if (idx === -1) return prev;
+        const swapWith = dir === "up" ? idx + 1 : idx - 1;
+        if (swapWith < 0 || swapWith >= prev.layers.length) return prev;
+        const copy = [...prev.layers];
+        [copy[idx], copy[swapWith]] = [copy[swapWith], copy[idx]];
+        return { ...prev, layers: copy };
+      });
+    },
+    [commitDesign]
+  );
+
+  const alignLayer = (
+    id: string,
+    mode: "left" | "centerH" | "right" | "top" | "centerV" | "bottom"
+  ) => {
+    const l = design.layers.find((item) => item.id === id);
+    if (!l) return;
+    if (mode === "left") updateLayer(id, { x: SAFE_MARGIN });
+    if (mode === "centerH")
+      updateLayer(id, { x: Math.round((design.width - l.width) / 2) });
+    if (mode === "right")
+      updateLayer(id, { x: Math.max(0, design.width - l.width - SAFE_MARGIN) });
+    if (mode === "top") updateLayer(id, { y: SAFE_MARGIN });
+    if (mode === "centerV")
+      updateLayer(id, { y: Math.round((design.height - l.height) / 2) });
+    if (mode === "bottom")
+      updateLayer(id, { y: Math.max(0, design.height - l.height - SAFE_MARGIN) });
+  };
+
+  // Snap-to-guides during drag
+  const handleNodeDragMove = (
+    e: Konva.KonvaEventObject<DragEvent>,
+    layerWidth: number,
+    layerHeight: number
+  ) => {
+    if (!showGuides) return;
+    const node = e.target;
+    const threshold = 10;
+    const centerX = design.width / 2;
+    const centerY = design.height / 2;
+    const nodeCenterX = node.x() + layerWidth / 2;
+    const nodeCenterY = node.y() + layerHeight / 2;
+
+    let guideX: number | null = null;
+    let guideY: number | null = null;
+
+    if (Math.abs(nodeCenterX - centerX) < threshold) {
+      node.x(centerX - layerWidth / 2);
+      guideX = centerX;
+    } else if (Math.abs(node.x() - SAFE_MARGIN) < threshold) {
+      node.x(SAFE_MARGIN);
+      guideX = SAFE_MARGIN;
+    }
+
+    if (Math.abs(nodeCenterY - centerY) < threshold) {
+      node.y(centerY - layerHeight / 2);
+      guideY = centerY;
+    } else if (Math.abs(node.y() - SAFE_MARGIN) < threshold) {
+      node.y(SAFE_MARGIN);
+      guideY = SAFE_MARGIN;
+    }
+
+    setSnapGuideX(guideX);
+    setSnapGuideY(guideY);
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        redo();
+      } else if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
+        e.preventDefault();
+        deleteLayer(selectedId);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [undo, redo, selectedId, deleteLayer]);
+
+  const addTextLayer = () => {
+    const id = `text-${Date.now().toString(36)}`;
+    const newLayer: TextLayer = {
+      id,
+      name: "Text",
+      type: "text",
+      x: Math.round(design.width * 0.1),
+      y: Math.round(design.height * 0.4),
+      width: Math.round(design.width * 0.8),
+      height: 110,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      text: "यहाँ मुख्य समाचार लिखें",
+      fontFamily: "Noto Sans Devanagari",
+      fontSize: 44,
+      fontWeight: "700",
+      fill: "#FFFFFF",
+      align: "left",
+      lineHeight: 1.4,
+      letterSpacing: 0,
+      padding: 8,
+      autoFit: true,
+      minFontSize: 20,
+    };
+    commitDesign((prev) => ({ ...prev, layers: [...prev.layers, newLayer] }));
+    setSelectedId(id);
+  };
+
+  const addImageFromUrl = (url: string, name = "Image") => {
+    const id = `image-${Date.now().toString(36)}`;
+    const newLayer: ImageLayer = {
+      id,
+      name: name.slice(0, 24),
+      type: "image",
+      x: 80,
+      y: 120,
+      width: Math.round(design.width * 0.6),
+      height: Math.round(design.height * 0.4),
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      src: url,
+      fitMode: "fill",
+      focalPoint: { x: 0.5, y: 0.5 },
+      flipX: false,
+      flipY: false,
+      brightness: 0,
+      contrast: 0,
+      blurRadius: 0,
+      cornerRadius: 12,
+    };
+    commitDesign((prev) => ({ ...prev, layers: [...prev.layers, newLayer] }));
+    setSelectedId(id);
+  };
+
+  const addShapeLayer = (shapeKind: ShapeLayer["shapeKind"]) => {
+    const id = `shape-${Date.now().toString(36)}`;
+    const newLayer: ShapeLayer = {
+      id,
+      name: `Shape (${shapeKind})`,
+      type: "shape",
+      shapeKind,
+      x: Math.round(design.width * 0.25),
+      y: Math.round(design.height * 0.25),
+      width: 220,
+      height: 160,
+      rotation: 0,
+      opacity: 0.9,
+      visible: true,
+      locked: false,
+      fill: brandKit?.primaryColor ?? "#1D4ED8",
+      strokeWidth: 0,
+      cornerRadius: shapeKind === "rect" ? 16 : 0,
+    };
+    commitDesign((prev) => ({ ...prev, layers: [...prev.layers, newLayer] }));
+    setSelectedId(id);
+  };
+
+  const addBadgeLayer = (text = "ब्रेकिंग न्यूज़") => {
+    const id = `badge-${Date.now().toString(36)}`;
+    const newLayer: BadgeLayer = {
+      id,
+      name: text,
+      type: "badge",
+      x: SAFE_MARGIN,
+      y: SAFE_MARGIN,
+      width: 280,
+      height: 52,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      text,
+      fill: text === "विज्ञापन" ? "#475569" : "#DC2626",
+      textColor: "#FFFFFF",
+      fontSize: 22,
+      cornerRadius: 8,
+    };
+    commitDesign((prev) => ({ ...prev, layers: [...prev.layers, newLayer] }));
+    setSelectedId(id);
+  };
+
+  const addQrLayer = () => {
+    const id = `qr-${Date.now().toString(36)}`;
+    const newLayer: QrLayer = {
+      id,
+      name: "QR Code",
+      type: "qr",
+      x: design.width - 180,
+      y: design.height - 180,
+      width: 132,
+      height: 132,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      url: brandKit?.website || "https://goonjnews.in",
+      fgColor: "#0F172A",
+      bgColor: "#FFFFFF",
+    };
+    commitDesign((prev) => ({ ...prev, layers: [...prev.layers, newLayer] }));
+    setSelectedId(id);
+  };
+
+  const handleImageUpload = async (file: File) => {
+    setUploadingImage(true);
+    setStatusNote("Uploading image...");
+    try {
+      const uploaded = await uploadFileToCloudinary({ file });
+      addImageFromUrl(uploaded.secureUrl, file.name);
+      setStatusNote("Image added to canvas");
+    } catch (err) {
+      setStatusNote(err instanceof Error ? err.message : "Image upload failed");
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const applyPreset = (presetId: string) => {
+    const raw = buildDesignFromPreset(presetId, design.ratio);
+    const bound = bindDesignPlaceholders(raw, {
+      headline: newsBindings.headline || "ताज़ा समाचार अपडेट",
+      subhead: newsBindings.subhead || "पूरी रिपोर्ट देखें गूंज न्यूज़ पर",
+      location: newsBindings.location || "जयपुर",
+      date: newsBindings.date || new Date().toLocaleDateString("hi-IN"),
+      reporter: newsBindings.reporter || "गूंज डेस्क",
+      photo1: newsBindings.photo1,
+      photo2: newsBindings.photo2 || newsBindings.photo1,
+    });
+    // Remove unresolved {{photo}} image layers if project has no photo yet
+    const cleaned: GoonjDesign = {
+      ...bound,
+      layers: bound.layers.filter(
+        (l) => !(l.type === "image" && l.src.includes("{{"))
+      ),
+    };
+    commitDesign(() => cleaned);
+    fitToScreen(cleaned.width, cleaned.height);
+    setStatusNote(`Applied preset ${presetId}`);
+  };
+
+  const handleResizeRatio = (ratio: DesignRatio) => {
+    const resized = resizeDesignToRatio(design, ratio);
+    commitDesign(() => resized);
+    fitToScreen(resized.width, resized.height);
+    setStatusNote(`Resized to ${ratio} (${resized.width}×${resized.height})`);
+  };
+
+  const renderStageDataUrl = async (format: "png" | "jpg"): Promise<string | null> => {
+    const stage = stageRef.current;
+    if (!stage) return null;
+    if (typeof document !== "undefined" && "fonts" in document) {
+      await document.fonts.ready;
+    }
+
+    const prevSelected = selectedId;
+    setSelectedId(null);
+    transformerRef.current?.nodes([]);
+    transformerRef.current?.getLayer()?.batchDraw();
+
+    const prevScaleX = stage.scaleX();
+    const prevScaleY = stage.scaleY();
+    const prevX = stage.x();
+    const prevY = stage.y();
+    const prevWidth = stage.width();
+    const prevHeight = stage.height();
+
+    stage.scale({ x: 1, y: 1 });
+    stage.position({ x: 0, y: 0 });
+    stage.size({ width: design.width, height: design.height });
+    stage.batchDraw();
+
+    const dataUrl = stage.toDataURL({
+      mimeType: format === "jpg" ? "image/jpeg" : "image/png",
+      quality: format === "jpg" ? 0.94 : 1,
+      pixelRatio: maxExportRatio,
+    });
+
+    stage.scale({ x: prevScaleX, y: prevScaleY });
+    stage.position({ x: prevX, y: prevY });
+    stage.size({ width: prevWidth, height: prevHeight });
+    stage.batchDraw();
+    setSelectedId(prevSelected);
+
+    return dataUrl;
+  };
+
+  const handleExport = async (format: "png" | "jpg") => {
+    setExporting(format);
+    setStatusNote(`Exporting ${format.toUpperCase()}...`);
+    try {
+      const dataUrl = await renderStageDataUrl(format);
+      if (!dataUrl) return;
+      const slug = (newsBindings.headline || "design")
+        .slice(0, 24)
+        .replace(/[^a-zA-Z0-9\u0900-\u097F]+/g, "-");
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const link = document.createElement("a");
+      link.download = `goonj_${dateStr}_${slug}_${design.ratio.replace(":", "x")}.${format}`;
+      link.href = dataUrl;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setStatusNote(
+        `Downloaded ${format.toUpperCase()} (${design.width * maxExportRatio}×${design.height * maxExportRatio})`
+      );
+    } catch (err) {
+      setStatusNote(
+        err instanceof Error
+          ? `Export failed: ${err.message}`
+          : "Export failed (check CORS on external images)"
+      );
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleCloudExport = async () => {
+    setExporting("cloud");
+    setStatusNote("Checking safety & saving to Cloudinary...");
+    try {
+      const dataUrl = await renderStageDataUrl("png");
+      if (!dataUrl) return;
+      const res = await fetch(`/api/designs/${designId}/export`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dataUrl,
+          format: "png",
+          width: design.width * maxExportRatio,
+          height: design.height * maxExportRatio,
+        }),
+      });
+      const json = (await res.json()) as {
+        error?: string;
+        export?: { cloudinaryUrl: string };
+      };
+      if (!res.ok) {
+        setStatusNote(json.error || "Cloud export failed");
+        return;
+      }
+      setStatusNote("Saved export to Cloudinary & Audit Log");
+    } catch (err) {
+      setStatusNote(err instanceof Error ? err.message : "Cloud export failed");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleAiRewrite = async (layer: TextLayer) => {
+    if (!layer.text.trim() || layer.text.trim().length < 5) {
+      setStatusNote("Enter at least 5 characters for AI rewrite");
+      return;
+    }
+    setAiLoading(true);
+    try {
+      const res = await fetch("/api/ai/alter", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "rewrite",
+          text: layer.text,
+          language: "hi",
+          tone: "serious",
+        }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        headline?: string;
+        alteredText?: string;
+      };
+      if (!res.ok) {
+        setStatusNote(data.error || "AI rewrite failed");
+        return;
+      }
+      setAiSuggestion({
+        layerId: layer.id,
+        text: data.headline || data.alteredText || layer.text,
+      });
+    } catch {
+      setStatusNote("AI rewrite failed");
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const selectedLayer = useMemo(
+    () => design.layers.find((l) => l.id === selectedId) ?? null,
+    [design.layers, selectedId]
+  );
+
+  const editingTextLayer = useMemo(
+    () =>
+      design.layers.find(
+        (l): l is TextLayer => l.id === editingTextId && l.type === "text"
+      ) ?? null,
+    [design.layers, editingTextId]
+  );
+
+  return (
+    <div className="flex h-[calc(100vh-56px)] flex-col bg-slate-950 text-slate-100">
+      {/* Top Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setToolMode("select")}
+            className={`inline-flex items-center gap-1 rounded px-2.5 py-1.5 text-xs font-medium ${
+              toolMode === "select"
+                ? "bg-blue-600 text-white"
+                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+            }`}
+          >
+            <MousePointer2 className="h-3.5 w-3.5" />
+            Select
+          </button>
+          <button
+            type="button"
+            onClick={() => setToolMode("pan")}
+            className={`inline-flex items-center gap-1 rounded px-2.5 py-1.5 text-xs font-medium ${
+              toolMode === "pan"
+                ? "bg-blue-600 text-white"
+                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+            }`}
+          >
+            <Hand className="h-3.5 w-3.5" />
+            Pan
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowGuides((g) => !g)}
+            className={`inline-flex items-center gap-1 rounded px-2 py-1.5 text-xs font-medium ${
+              showGuides
+                ? "bg-sky-900/60 text-sky-300 ring-1 ring-sky-700"
+                : "bg-slate-800 text-slate-300"
+            }`}
+            title="Toggle Safe-area & Snap Guides"
+          >
+            <Grid className="h-3.5 w-3.5" />
+            Guides
+          </button>
+
+          <div className="mx-1 h-5 w-px bg-slate-700" />
+
+          <button
+            type="button"
+            onClick={addTextLayer}
+            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+          >
+            <Type className="h-3.5 w-3.5 text-sky-400" />
+            + Text
+          </button>
+
+          <button
+            type="button"
+            disabled={uploadingImage}
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+          >
+            <ImagePlus className="h-3.5 w-3.5 text-emerald-400" />
+            {uploadingImage ? "Uploading..." : "+ Image"}
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) handleImageUpload(f);
+              e.target.value = "";
+            }}
+          />
+
+          <select
+            defaultValue=""
+            onChange={(e) => {
+              if (e.target.value) {
+                addShapeLayer(e.target.value as ShapeLayer["shapeKind"]);
+                e.target.value = "";
+              }
+            }}
+            className="rounded border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-slate-200"
+            aria-label="Add shape"
+          >
+            <option value="" disabled>
+              + Shape
+            </option>
+            <option value="rect">Rectangle</option>
+            <option value="circle">Circle</option>
+            <option value="triangle">Triangle</option>
+            <option value="star">Star</option>
+            <option value="arrow">Arrow</option>
+            <option value="line">Line</option>
+          </select>
+
+          <select
+            defaultValue=""
+            onChange={(e) => {
+              if (e.target.value) {
+                addBadgeLayer(e.target.value);
+                e.target.value = "";
+              }
+            }}
+            className="rounded border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-slate-200"
+            aria-label="Add badge"
+          >
+            <option value="" disabled>
+              + Badge
+            </option>
+            {BADGE_PRESETS.map((b) => (
+              <option key={b} value={b}>
+                {b}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={addQrLayer}
+            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+          >
+            <QrCode className="h-3.5 w-3.5 text-purple-400" />
+            + QR
+          </button>
+
+          <div className="mx-1 h-5 w-px bg-slate-700" />
+
+          <button
+            type="button"
+            onClick={undo}
+            disabled={!canUndo}
+            className="rounded bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+            title="Undo (Ctrl+Z)"
+          >
+            <Undo2 className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={redo}
+            disabled={!canRedo}
+            className="rounded bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+            title="Redo (Ctrl+Y)"
+          >
+            <Redo2 className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={design.ratio}
+            onChange={(e) => handleResizeRatio(e.target.value as DesignRatio)}
+            className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-100"
+            aria-label="Resize canvas aspect ratio"
+          >
+            <option value="1:1">1:1 Square (1080×1080)</option>
+            <option value="4:5">4:5 Portrait (1080×1350)</option>
+            <option value="9:16">9:16 Story (1080×1920)</option>
+            <option value="16:9">16:9 YouTube (1280×720)</option>
+          </select>
+
+          <div className="flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.max(0.2, Number((z - 0.1).toFixed(2))))}
+              className="p-0.5 hover:text-white"
+            >
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => fitToScreen()}
+              className="min-w-[44px] text-center font-mono"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(2, Number((z + 0.1).toFixed(2))))}
+              className="p-0.5 hover:text-white"
+            >
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <span className="text-xs text-slate-400">
+            {savingState === "saving"
+              ? "Saving..."
+              : savingState === "saved"
+              ? "Saved"
+              : savingState === "error"
+              ? "Save failed"
+              : ""}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => onSaveVersion(design)}
+            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+          >
+            <Save className="h-3.5 w-3.5" />
+            Version
+          </button>
+
+          <button
+            type="button"
+            disabled={!!exporting}
+            onClick={handleCloudExport}
+            className="inline-flex items-center gap-1 rounded bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+            title="Save export to Cloudinary & Audit Log"
+          >
+            <CloudUpload className="h-3.5 w-3.5" />
+            {exporting === "cloud" ? "Saving..." : "Cloud"}
+          </button>
+
+          <button
+            type="button"
+            disabled={!!exporting}
+            onClick={() => handleExport("png")}
+            className="inline-flex items-center gap-1 rounded bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5" />
+            PNG
+          </button>
+          <button
+            type="button"
+            disabled={!!exporting}
+            onClick={() => handleExport("jpg")}
+            className="inline-flex items-center gap-1 rounded bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5" />
+            JPG
+          </button>
+        </div>
+      </div>
+
+      {/* Main Workspace */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
+        {/* Left Panel: Layers / Templates / Brand Kit / Gallery */}
+        <aside
+          className={`${
+            mobilePane === "panel" ? "flex" : "hidden"
+          } lg:col-span-3 lg:flex min-h-0 flex-col border-r border-slate-800 bg-slate-900/70`}
+        >
+          <div className="grid grid-cols-4 border-b border-slate-800 text-[11px] font-medium">
+            {[
+              { id: "layers", label: "Layers", icon: Layers },
+              { id: "templates", label: "Presets", icon: LayoutTemplate },
+              { id: "brand", label: "Brand", icon: Palette },
+              { id: "gallery", label: "Gallery", icon: ImageIcon },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() =>
+                    setLeftTab(tab.id as "layers" | "templates" | "brand" | "gallery")
+                  }
+                  className={`flex flex-col items-center gap-0.5 py-2 ${
+                    leftTab === tab.id
+                      ? "border-b-2 border-blue-500 bg-slate-800/70 text-white"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-2">
+            {leftTab === "layers" && (
+              <div className="space-y-1">
+                {[...design.layers].reverse().map((layer) => {
+                  const active = layer.id === selectedId;
+                  return (
+                    <div
+                      key={layer.id}
+                      onClick={() => setSelectedId(layer.id)}
+                      className={`flex cursor-pointer items-center justify-between gap-1 rounded px-2 py-1.5 text-xs ${
+                        active
+                          ? "bg-blue-600/30 text-white ring-1 ring-blue-500"
+                          : "bg-slate-800/60 text-slate-300 hover:bg-slate-800"
+                      }`}
+                    >
+                      <span className="truncate font-medium">{layer.name}</span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            updateLayer(layer.id, { visible: !layer.visible });
+                          }}
+                          className="p-0.5 text-slate-400 hover:text-white"
+                        >
+                          {layer.visible ? (
+                            <Eye className="h-3 w-3" />
+                          ) : (
+                            <EyeOff className="h-3 w-3" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            updateLayer(layer.id, { locked: !layer.locked });
+                          }}
+                          className="p-0.5 text-slate-400 hover:text-white"
+                        >
+                          {layer.locked ? (
+                            <Lock className="h-3 w-3 text-amber-400" />
+                          ) : (
+                            <Unlock className="h-3 w-3" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {leftTab === "templates" && (
+              <div className="space-y-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Flyer Presets (F1–F12)
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {FLYER_PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => applyPreset(p.id)}
+                      className="flex flex-col items-start rounded border border-slate-700 bg-slate-800/70 p-2 text-left hover:border-blue-500"
+                    >
+                      <div className="flex w-full items-center justify-between">
+                        <span className="text-[11px] font-bold text-white">{p.code}</span>
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: p.accent }}
+                        />
+                      </div>
+                      <span className="mt-1 truncate text-[11px] text-slate-300">
+                        {p.name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
+                <p className="pt-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  YouTube Thumbnails (16:9)
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {YOUTUBE_PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => applyPreset(p.id)}
+                      className="flex flex-col items-start rounded border border-slate-700 bg-slate-800/70 p-2 text-left hover:border-blue-500"
+                    >
+                      <div className="flex w-full items-center justify-between">
+                        <span className="text-[11px] font-bold text-white">{p.code}</span>
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: p.accent }}
+                        />
+                      </div>
+                      <span className="mt-1 truncate text-[11px] text-slate-300">
+                        {p.name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {leftTab === "brand" && (
+              <div className="space-y-3 text-xs">
+                <p className="font-semibold text-slate-200">
+                  {brandKit?.channelName || "Goonj Brand Kit"}
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    commitDesign((prev) => ({
+                      ...prev,
+                      background: {
+                        type: "gradient",
+                        color: "#0F172A",
+                        gradientStart: "#0F172A",
+                        gradientEnd: brandKit?.primaryColor || "#1D4ED8",
+                      },
+                    }))
+                  }
+                  className="w-full rounded bg-blue-600 px-3 py-2 font-medium text-white hover:bg-blue-500"
+                >
+                  Apply Brand Colors
+                </button>
+                {brandKit?.logoLightUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      addImageFromUrl(brandKit.logoLightUrl!, "Brand Logo Light")
+                    }
+                    className="w-full rounded border border-slate-700 bg-slate-800 px-3 py-2 hover:bg-slate-700"
+                  >
+                    + Insert Light Logo
+                  </button>
+                )}
+                {brandKit?.logoDarkUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      addImageFromUrl(brandKit.logoDarkUrl!, "Brand Logo Dark")
+                    }
+                    className="w-full rounded border border-slate-700 bg-slate-800 px-3 py-2 hover:bg-slate-700"
+                  >
+                    + Insert Dark Logo
+                  </button>
+                )}
+                {brandKit?.watermarkUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      addImageFromUrl(brandKit.watermarkUrl!, "Watermark")
+                    }
+                    className="w-full rounded border border-slate-700 bg-slate-800 px-3 py-2 hover:bg-slate-700"
+                  >
+                    + Insert Watermark
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const handles = Object.entries(brandKit?.socialHandles ?? {})
+                      .filter(([, v]) => Boolean(v))
+                      .map(([k, v]) => `${k}: ${v}`)
+                      .join("  •  ");
+                    if (!handles) {
+                      setStatusNote("No social handles configured in Brand Settings");
+                      return;
+                    }
+                    const id = `text-${Date.now().toString(36)}`;
+                    commitDesign((prev) => ({
+                      ...prev,
+                      layers: [
+                        ...prev.layers,
+                        {
+                          id,
+                          name: "Social Strip",
+                          type: "text",
+                          x: 48,
+                          y: prev.height - 46,
+                          width: prev.width - 96,
+                          height: 32,
+                          rotation: 0,
+                          opacity: 0.9,
+                          visible: true,
+                          locked: false,
+                          text: handles,
+                          fontFamily: "Noto Sans Devanagari",
+                          fontSize: 18,
+                          fontWeight: "600",
+                          fill: "#E2E8F0",
+                          align: "center",
+                          lineHeight: 1.35,
+                          letterSpacing: 0,
+                          padding: 2,
+                          autoFit: true,
+                          minFontSize: 12,
+                        },
+                      ],
+                    }));
+                    setSelectedId(id);
+                  }}
+                  className="w-full rounded border border-slate-700 bg-slate-800 px-3 py-2 hover:bg-slate-700"
+                >
+                  + Insert Social Handles
+                </button>
+              </div>
+            )}
+
+            {leftTab === "gallery" && (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full rounded bg-emerald-600 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-500"
+                >
+                  + Upload from Device
+                </button>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {galleryItems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => addImageFromUrl(item.mediaUrl, item.title)}
+                      className="group relative overflow-hidden rounded border border-slate-700 bg-slate-800"
+                      title={item.title}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={item.mediaUrl}
+                        alt={item.title}
+                        className="h-20 w-full object-cover transition group-hover:scale-105"
+                      />
+                    </button>
+                  ))}
+                  {galleryItems.length === 0 && (
+                    <p className="col-span-2 py-4 text-center text-xs text-slate-400">
+                      No gallery images yet. Upload from device above.
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {/* Center: Konva Stage */}
+        <main
+          ref={containerRef}
+          className={`${
+            mobilePane === "canvas" ? "flex" : "hidden"
+          } lg:col-span-6 lg:flex relative items-center justify-center overflow-hidden bg-slate-950 p-4`}
+        >
+          <div className="relative rounded shadow-2xl ring-1 ring-slate-800">
+            <Stage
+              ref={stageRef}
+              width={Math.round(design.width * zoom)}
+              height={Math.round(design.height * zoom)}
+              scaleX={zoom}
+              scaleY={zoom}
+              x={stagePos.x}
+              y={stagePos.y}
+              draggable={toolMode === "pan"}
+              onDragEnd={(e) => {
+                if (e.target === stageRef.current) {
+                  setStagePos({ x: e.target.x(), y: e.target.y() });
+                }
+              }}
+              onMouseDown={(e) => {
+                if (e.target === e.target.getStage()) {
+                  setSelectedId(null);
+                  setEditingTextId(null);
+                }
+              }}
+            >
+              <Layer>
+                <Rect
+                  x={0}
+                  y={0}
+                  width={design.width}
+                  height={design.height}
+                  fill={
+                    design.background.type === "gradient"
+                      ? undefined
+                      : design.background.color
+                  }
+                  fillLinearGradientStartPoint={
+                    design.background.type === "gradient" ? { x: 0, y: 0 } : undefined
+                  }
+                  fillLinearGradientEndPoint={
+                    design.background.type === "gradient"
+                      ? { x: design.width, y: design.height }
+                      : undefined
+                  }
+                  fillLinearGradientColorStops={
+                    design.background.type === "gradient"
+                      ? [
+                          0,
+                          design.background.gradientStart ?? "#0F172A",
+                          1,
+                          design.background.gradientEnd ?? "#1D4ED8",
+                        ]
+                      : undefined
+                  }
+                  listening={false}
+                />
+
+                {design.layers.map((layer) => {
+                  if (!layer.visible) return null;
+
+                  if (layer.type === "image") {
+                    return (
+                      <CanvasImageNode
+                        key={layer.id}
+                        layer={layer}
+                        isSelected={layer.id === selectedId}
+                        onSelect={() => setSelectedId(layer.id)}
+                        onChange={(patch) => updateLayer(layer.id, patch)}
+                      />
+                    );
+                  }
+
+                  if (layer.type === "qr") {
+                    return (
+                      <CanvasQrNode
+                        key={layer.id}
+                        layer={layer}
+                        onSelect={() => setSelectedId(layer.id)}
+                        onChange={(patch) => updateLayer(layer.id, patch)}
+                      />
+                    );
+                  }
+
+                  if (layer.type === "text") {
+                    return (
+                      <Text
+                        key={layer.id}
+                        id={layer.id}
+                        x={layer.x}
+                        y={layer.y}
+                        width={layer.width}
+                        height={layer.height}
+                        rotation={layer.rotation}
+                        opacity={layer.opacity}
+                        draggable={!layer.locked && toolMode === "select"}
+                        text={layer.text}
+                        fontFamily={layer.fontFamily}
+                        fontSize={layer.fontSize}
+                        fontStyle={layer.fontWeight}
+                        fill={layer.fill}
+                        align={layer.align}
+                        lineHeight={layer.lineHeight}
+                        letterSpacing={layer.letterSpacing}
+                        padding={layer.padding}
+                        onClick={() => setSelectedId(layer.id)}
+                        onTap={() => setSelectedId(layer.id)}
+                        onDblClick={() => {
+                          if (!layer.locked) setEditingTextId(layer.id);
+                        }}
+                        onDragMove={(e) =>
+                          handleNodeDragMove(e, layer.width, layer.height)
+                        }
+                        onDragEnd={(e) => {
+                          setSnapGuideX(null);
+                          setSnapGuideY(null);
+                          updateLayer(layer.id, {
+                            x: Math.round(e.target.x()),
+                            y: Math.round(e.target.y()),
+                          });
+                        }}
+                        onTransformEnd={(e) => {
+                          const node = e.target;
+                          const sx = node.scaleX();
+                          const sy = node.scaleY();
+                          node.scaleX(1);
+                          node.scaleY(1);
+                          updateLayer(layer.id, {
+                            x: Math.round(node.x()),
+                            y: Math.round(node.y()),
+                            width: Math.max(40, Math.round(node.width() * sx)),
+                            height: Math.max(24, Math.round(node.height() * sy)),
+                            rotation: Math.round(node.rotation()),
+                          });
+                        }}
+                      />
+                    );
+                  }
+
+                  if (layer.type === "badge") {
+                    return (
+                      <Group
+                        key={layer.id}
+                        id={layer.id}
+                        x={layer.x}
+                        y={layer.y}
+                        width={layer.width}
+                        height={layer.height}
+                        rotation={layer.rotation}
+                        opacity={layer.opacity}
+                        draggable={!layer.locked && toolMode === "select"}
+                        onClick={() => setSelectedId(layer.id)}
+                        onTap={() => setSelectedId(layer.id)}
+                        onDragMove={(e) =>
+                          handleNodeDragMove(e, layer.width, layer.height)
+                        }
+                        onDragEnd={(e) => {
+                          setSnapGuideX(null);
+                          setSnapGuideY(null);
+                          updateLayer(layer.id, {
+                            x: Math.round(e.target.x()),
+                            y: Math.round(e.target.y()),
+                          });
+                        }}
+                        onTransformEnd={(e) => {
+                          const node = e.target;
+                          const sx = node.scaleX();
+                          const sy = node.scaleY();
+                          node.scaleX(1);
+                          node.scaleY(1);
+                          updateLayer(layer.id, {
+                            x: Math.round(node.x()),
+                            y: Math.round(node.y()),
+                            width: Math.max(60, Math.round(layer.width * sx)),
+                            height: Math.max(28, Math.round(layer.height * sy)),
+                            rotation: Math.round(node.rotation()),
+                          });
+                        }}
+                      >
+                        <Rect
+                          width={layer.width}
+                          height={layer.height}
+                          fill={layer.fill}
+                          cornerRadius={layer.cornerRadius}
+                        />
+                        <Text
+                          width={layer.width}
+                          height={layer.height}
+                          text={layer.text}
+                          fill={layer.textColor}
+                          fontFamily="Noto Sans Devanagari"
+                          fontSize={layer.fontSize}
+                          fontStyle="700"
+                          align="center"
+                          verticalAlign="middle"
+                        />
+                      </Group>
+                    );
+                  }
+
+                  if (layer.type === "shape") {
+                    const common = {
+                      id: layer.id,
+                      x: layer.x,
+                      y: layer.y,
+                      rotation: layer.rotation,
+                      opacity: layer.opacity,
+                      draggable: !layer.locked && toolMode === "select",
+                      fill: layer.fill,
+                      stroke: layer.stroke,
+                      strokeWidth: layer.strokeWidth,
+                      onClick: () => setSelectedId(layer.id),
+                      onTap: () => setSelectedId(layer.id),
+                      onDragMove: (e: Konva.KonvaEventObject<DragEvent>) =>
+                        handleNodeDragMove(e, layer.width, layer.height),
+                      onDragEnd: (e: Konva.KonvaEventObject<DragEvent>) => {
+                        setSnapGuideX(null);
+                        setSnapGuideY(null);
+                        updateLayer(layer.id, {
+                          x: Math.round(e.target.x()),
+                          y: Math.round(e.target.y()),
+                        });
+                      },
+                    };
+
+                    if (layer.shapeKind === "circle") {
+                      return (
+                        <Circle
+                          key={layer.id}
+                          {...common}
+                          radius={Math.min(layer.width, layer.height) / 2}
+                        />
+                      );
+                    }
+                    if (layer.shapeKind === "triangle") {
+                      return (
+                        <RegularPolygon
+                          key={layer.id}
+                          {...common}
+                          sides={3}
+                          radius={Math.min(layer.width, layer.height) / 2}
+                        />
+                      );
+                    }
+                    if (layer.shapeKind === "star") {
+                      return (
+                        <Star
+                          key={layer.id}
+                          {...common}
+                          numPoints={5}
+                          innerRadius={Math.min(layer.width, layer.height) / 4}
+                          outerRadius={Math.min(layer.width, layer.height) / 2}
+                        />
+                      );
+                    }
+                    if (layer.shapeKind === "arrow") {
+                      return (
+                        <Arrow
+                          key={layer.id}
+                          {...common}
+                          points={[0, 0, layer.width, 0]}
+                          pointerLength={18}
+                          pointerWidth={18}
+                        />
+                      );
+                    }
+                    if (layer.shapeKind === "line") {
+                      return (
+                        <Line
+                          key={layer.id}
+                          {...common}
+                          points={[0, 0, layer.width, 0]}
+                          stroke={layer.fill}
+                          strokeWidth={Math.max(4, layer.strokeWidth || 6)}
+                        />
+                      );
+                    }
+                    return (
+                      <Rect
+                        key={layer.id}
+                        {...common}
+                        width={layer.width}
+                        height={layer.height}
+                        cornerRadius={layer.cornerRadius}
+                        onTransformEnd={(e) => {
+                          const node = e.target;
+                          const sx = node.scaleX();
+                          const sy = node.scaleY();
+                          node.scaleX(1);
+                          node.scaleY(1);
+                          updateLayer(layer.id, {
+                            x: Math.round(node.x()),
+                            y: Math.round(node.y()),
+                            width: Math.max(16, Math.round(node.width() * sx)),
+                            height: Math.max(16, Math.round(node.height() * sy)),
+                            rotation: Math.round(node.rotation()),
+                          });
+                        }}
+                      />
+                    );
+                  }
+
+                  return null;
+                })}
+
+                {/* Safe-Area & Snap Guides (listening: false, hidden during export when Transformer is detached) */}
+                {showGuides && selectedId && (
+                  <Rect
+                    x={SAFE_MARGIN}
+                    y={SAFE_MARGIN}
+                    width={design.width - SAFE_MARGIN * 2}
+                    height={design.height - SAFE_MARGIN * 2}
+                    stroke="#38BDF8"
+                    strokeWidth={1}
+                    dash={[8, 6]}
+                    opacity={0.35}
+                    listening={false}
+                  />
+                )}
+                {snapGuideX !== null && (
+                  <Line
+                    points={[snapGuideX, 0, snapGuideX, design.height]}
+                    stroke="#38BDF8"
+                    strokeWidth={1.5}
+                    dash={[6, 4]}
+                    listening={false}
+                  />
+                )}
+                {snapGuideY !== null && (
+                  <Line
+                    points={[0, snapGuideY, design.width, snapGuideY]}
+                    stroke="#38BDF8"
+                    strokeWidth={1.5}
+                    dash={[6, 4]}
+                    listening={false}
+                  />
+                )}
+
+                <Transformer
+                  ref={transformerRef}
+                  rotateEnabled
+                  boundBoxFunc={(oldBox, newBox) => {
+                    if (newBox.width < 16 || newBox.height < 16) return oldBox;
+                    return newBox;
+                  }}
+                />
+              </Layer>
+            </Stage>
+
+            {editingTextLayer && (
+              <textarea
+                autoFocus
+                value={editingTextLayer.text}
+                onChange={(e) =>
+                  updateLayer(editingTextLayer.id, { text: e.target.value })
+                }
+                onBlur={() => setEditingTextId(null)}
+                style={{
+                  position: "absolute",
+                  left: Math.round(editingTextLayer.x * zoom + stagePos.x),
+                  top: Math.round(editingTextLayer.y * zoom + stagePos.y),
+                  width: Math.max(160, Math.round(editingTextLayer.width * zoom)),
+                  minHeight: Math.max(60, Math.round(editingTextLayer.height * zoom)),
+                  fontSize: Math.max(14, Math.round(editingTextLayer.fontSize * zoom)),
+                  fontFamily: editingTextLayer.fontFamily,
+                  lineHeight: editingTextLayer.lineHeight,
+                  color: editingTextLayer.fill,
+                }}
+                className="z-20 rounded border border-sky-400 bg-slate-900/90 p-1.5 outline-none"
+              />
+            )}
+          </div>
+
+          {statusNote && (
+            <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-slate-900/90 px-3 py-1 text-xs text-slate-200 ring-1 ring-slate-700">
+              {statusNote}
+            </div>
+          )}
+        </main>
+
+        {/* Right: Properties Inspector */}
+        <aside
+          className={`${
+            mobilePane === "inspector" ? "flex" : "hidden"
+          } lg:col-span-3 lg:flex min-h-0 flex-col border-l border-slate-800 bg-slate-900/70`}
+        >
+          <div className="border-b border-slate-800 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Inspector
+          </div>
+          <div className="flex-1 space-y-4 overflow-y-auto p-3 text-xs">
+            {!selectedLayer && (
+              <div className="space-y-3">
+                <p className="font-semibold text-slate-200">Canvas Background</p>
+                <label className="block space-y-1">
+                  <span className="text-slate-400">Gradient Start / Solid</span>
+                  <input
+                    type="color"
+                    value={design.background.gradientStart ?? design.background.color}
+                    onChange={(e) =>
+                      commitDesign((prev) => ({
+                        ...prev,
+                        background: {
+                          ...prev.background,
+                          color: e.target.value,
+                          gradientStart: e.target.value,
+                        },
+                      }))
+                    }
+                    className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-slate-400">Gradient End</span>
+                  <input
+                    type="color"
+                    value={design.background.gradientEnd ?? "#1D4ED8"}
+                    onChange={(e) =>
+                      commitDesign((prev) => ({
+                        ...prev,
+                        background: {
+                          ...prev.background,
+                          type: "gradient",
+                          gradientEnd: e.target.value,
+                        },
+                      }))
+                    }
+                    className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800"
+                  />
+                </label>
+              </div>
+            )}
+
+            {selectedLayer && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <input
+                    type="text"
+                    value={selectedLayer.name}
+                    onChange={(e) =>
+                      updateLayer(selectedLayer.id, { name: e.target.value })
+                    }
+                    className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 font-semibold text-white"
+                  />
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => moveLayerOrder(selectedLayer.id, "up")}
+                      className="rounded bg-slate-800 p-1 hover:bg-slate-700"
+                      title="Bring Forward"
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => moveLayerOrder(selectedLayer.id, "down")}
+                      className="rounded bg-slate-800 p-1 hover:bg-slate-700"
+                      title="Send Backward"
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => duplicateLayer(selectedLayer.id)}
+                      className="rounded bg-slate-800 p-1 hover:bg-slate-700"
+                      title="Duplicate"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteLayer(selectedLayer.id)}
+                      className="rounded bg-rose-900/60 p-1 text-rose-300 hover:bg-rose-800"
+                      title="Delete"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Align to canvas */}
+                <div className="grid grid-cols-6 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => alignLayer(selectedLayer.id, "left")}
+                    className="flex items-center justify-center rounded bg-slate-800 py-1.5 hover:bg-slate-700"
+                    title="Align Left"
+                  >
+                    <AlignStartHorizontal className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => alignLayer(selectedLayer.id, "centerH")}
+                    className="flex items-center justify-center rounded bg-slate-800 py-1.5 hover:bg-slate-700"
+                    title="Center Horizontally"
+                  >
+                    <AlignCenterHorizontal className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => alignLayer(selectedLayer.id, "right")}
+                    className="flex items-center justify-center rounded bg-slate-800 py-1.5 hover:bg-slate-700"
+                    title="Align Right"
+                  >
+                    <AlignEndHorizontal className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => alignLayer(selectedLayer.id, "top")}
+                    className="flex items-center justify-center rounded bg-slate-800 py-1.5 hover:bg-slate-700"
+                    title="Align Top"
+                  >
+                    <AlignStartVertical className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => alignLayer(selectedLayer.id, "centerV")}
+                    className="flex items-center justify-center rounded bg-slate-800 py-1.5 hover:bg-slate-700"
+                    title="Center Vertically"
+                  >
+                    <AlignCenterVertical className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => alignLayer(selectedLayer.id, "bottom")}
+                    className="flex items-center justify-center rounded bg-slate-800 py-1.5 hover:bg-slate-700"
+                    title="Align Bottom"
+                  >
+                    <AlignEndVertical className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {/* Opacity */}
+                <label className="block space-y-1">
+                  <span className="text-slate-400">
+                    Opacity ({Math.round(selectedLayer.opacity * 100)}%)
+                  </span>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={1}
+                    step={0.05}
+                    value={selectedLayer.opacity}
+                    onChange={(e) =>
+                      updateLayer(selectedLayer.id, {
+                        opacity: Number(e.target.value),
+                      })
+                    }
+                    className="w-full"
+                  />
+                </label>
+
+                {selectedLayer.type === "text" && (
+                  <>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-400">
+                          Text (Devanagari / English)
+                        </span>
+                        <button
+                          type="button"
+                          disabled={aiLoading}
+                          onClick={() => handleAiRewrite(selectedLayer)}
+                          className="inline-flex items-center gap-1 rounded bg-purple-600/80 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-purple-500 disabled:opacity-50"
+                        >
+                          <Wand2 className="h-3 w-3" />
+                          {aiLoading ? "AI..." : "AI Rewrite"}
+                        </button>
+                      </div>
+                      <textarea
+                        rows={4}
+                        value={selectedLayer.text}
+                        onChange={(e) =>
+                          updateLayer(selectedLayer.id, { text: e.target.value })
+                        }
+                        className="w-full rounded border border-slate-700 bg-slate-800 p-2 text-xs text-white"
+                      />
+                      {aiSuggestion && aiSuggestion.layerId === selectedLayer.id && (
+                        <div className="space-y-1.5 rounded border border-purple-500/40 bg-purple-950/40 p-2">
+                          <p className="text-[11px] text-purple-200">
+                            {aiSuggestion.text}
+                          </p>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                updateLayer(selectedLayer.id, {
+                                  text: aiSuggestion.text,
+                                });
+                                setAiSuggestion(null);
+                              }}
+                              className="rounded bg-purple-600 px-2 py-0.5 text-[11px] text-white"
+                            >
+                              Accept
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setAiSuggestion(null)}
+                              className="rounded bg-slate-700 px-2 py-0.5 text-[11px] text-slate-200"
+                            >
+                              Discard
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <label className="block space-y-1">
+                      <span className="text-slate-400">Font Family</span>
+                      <select
+                        value={selectedLayer.fontFamily}
+                        onChange={(e) => {
+                          const font = e.target.value;
+                          if (typeof document !== "undefined" && "fonts" in document) {
+                            document.fonts
+                              .load(`700 32px "${font}"`)
+                              .catch(() => undefined);
+                          }
+                          updateLayer(selectedLayer.id, { fontFamily: font });
+                        }}
+                        className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-white"
+                      >
+                        {DEVANAGARI_FONTS.map((f) => (
+                          <option key={f} value={f}>
+                            {f}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">Font Size</span>
+                        <input
+                          type="number"
+                          min={12}
+                          max={200}
+                          value={selectedLayer.fontSize}
+                          onChange={(e) =>
+                            updateLayer(selectedLayer.id, {
+                              fontSize: Number(e.target.value) || 24,
+                            })
+                          }
+                          className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">Line Height</span>
+                        <input
+                          type="number"
+                          min={1.1}
+                          max={2.2}
+                          step={0.05}
+                          value={selectedLayer.lineHeight}
+                          onChange={(e) =>
+                            updateLayer(selectedLayer.id, {
+                              lineHeight: Number(e.target.value) || 1.4,
+                            })
+                          }
+                          className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">Color</span>
+                        <input
+                          type="color"
+                          value={selectedLayer.fill}
+                          onChange={(e) =>
+                            updateLayer(selectedLayer.id, { fill: e.target.value })
+                          }
+                          className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">Align</span>
+                        <select
+                          value={selectedLayer.align}
+                          onChange={(e) =>
+                            updateLayer(selectedLayer.id, {
+                              align: e.target.value as "left" | "center" | "right",
+                            })
+                          }
+                          className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1.5 text-white"
+                        >
+                          <option value="left">Left</option>
+                          <option value="center">Center</option>
+                          <option value="right">Right</option>
+                        </select>
+                      </label>
+                    </div>
+                  </>
+                )}
+
+                {selectedLayer.type === "badge" && (
+                  <>
+                    <label className="block space-y-1">
+                      <span className="text-slate-400">Badge Text</span>
+                      <input
+                        type="text"
+                        value={selectedLayer.text}
+                        onChange={(e) =>
+                          updateLayer(selectedLayer.id, { text: e.target.value })
+                        }
+                        className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1.5 text-white"
+                      />
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">Fill</span>
+                        <input
+                          type="color"
+                          value={selectedLayer.fill}
+                          onChange={(e) =>
+                            updateLayer(selectedLayer.id, { fill: e.target.value })
+                          }
+                          className="h-8 w-full rounded border border-slate-700 bg-slate-800"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">Text Color</span>
+                        <input
+                          type="color"
+                          value={selectedLayer.textColor}
+                          onChange={(e) =>
+                            updateLayer(selectedLayer.id, {
+                              textColor: e.target.value,
+                            })
+                          }
+                          className="h-8 w-full rounded border border-slate-700 bg-slate-800"
+                        />
+                      </label>
+                    </div>
+                  </>
+                )}
+
+                {selectedLayer.type === "shape" && (
+                  <label className="block space-y-1">
+                    <span className="text-slate-400">Fill Color</span>
+                    <input
+                      type="color"
+                      value={selectedLayer.fill}
+                      onChange={(e) =>
+                        updateLayer(selectedLayer.id, { fill: e.target.value })
+                      }
+                      className="h-8 w-full rounded border border-slate-700 bg-slate-800"
+                    />
+                  </label>
+                )}
+
+                {selectedLayer.type === "image" && (
+                  <div className="space-y-2">
+                    <label className="block space-y-1">
+                      <span className="text-slate-400">
+                        Corner Radius ({selectedLayer.cornerRadius}px)
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={120}
+                        value={selectedLayer.cornerRadius}
+                        onChange={(e) =>
+                          updateLayer(selectedLayer.id, {
+                            cornerRadius: Number(e.target.value),
+                          })
+                        }
+                        className="w-full"
+                      />
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateLayer(selectedLayer.id, {
+                            flipX: !selectedLayer.flipX,
+                          })
+                        }
+                        className="rounded bg-slate-800 px-2 py-1.5 hover:bg-slate-700"
+                      >
+                        Flip H
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateLayer(selectedLayer.id, {
+                            flipY: !selectedLayer.flipY,
+                          })
+                        }
+                        className="rounded bg-slate-800 px-2 py-1.5 hover:bg-slate-700"
+                      >
+                        Flip V
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {selectedLayer.type === "qr" && (
+                  <div className="space-y-2">
+                    <label className="block space-y-1">
+                      <span className="text-slate-400">QR Target URL</span>
+                      <input
+                        type="url"
+                        value={selectedLayer.url}
+                        onChange={(e) =>
+                          updateLayer(selectedLayer.id, { url: e.target.value })
+                        }
+                        className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1.5 text-white"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </aside>
+      </div>
+
+      {/* Mobile Bottom Pane Switcher */}
+      <div className="grid grid-cols-3 border-t border-slate-800 bg-slate-900 lg:hidden">
+        {(["panel", "canvas", "inspector"] as const).map((pane) => (
+          <button
+            key={pane}
+            type="button"
+            onClick={() => setMobilePane(pane)}
+            className={`py-2.5 text-xs font-semibold capitalize ${
+              mobilePane === pane ? "bg-blue-600 text-white" : "text-slate-400"
+            }`}
+          >
+            {pane === "panel" ? "Templates & Layers" : pane}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

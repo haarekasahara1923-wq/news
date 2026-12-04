@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Player } from "@remotion/player";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -368,6 +369,13 @@ export function NewsEditor({ projectId }: { projectId: string }) {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Link
+            href={`/editor/${projectId}/design`}
+            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-secondary px-3 py-1.5 text-xs font-medium text-secondary-foreground hover:bg-secondary/80"
+          >
+            <ImageIcon className="h-3.5 w-3.5" />
+            Canvas Flyer/Thumb
+          </Link>
           <Button
             size="sm"
             variant="outline"

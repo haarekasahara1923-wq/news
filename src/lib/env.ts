@@ -45,6 +45,17 @@ const serverEnvSchema = z.object({
   FAL_AUDIO_CLEAN_MODEL: z.string().default("fal-ai/deepfilternet3"),
 
   AI_MONTHLY_BUDGET_USD: z.coerce.number().positive().default(25),
+
+  NEXT_PUBLIC_ENABLE_POLOTNO_TRIAL: z
+    .enum(["true", "false"])
+    .optional()
+    .default("false"),
+  NEXT_PUBLIC_POLOTNO_KEY: z.string().optional().default(""),
+  NEXT_PUBLIC_DESIGN_MAX_EXPORT_PIXEL_RATIO: z.coerce
+    .number()
+    .min(1)
+    .max(3)
+    .default(2),
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
