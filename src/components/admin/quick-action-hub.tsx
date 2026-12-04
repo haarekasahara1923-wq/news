@@ -1,0 +1,207 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  ArrowRight,
+  Film,
+  Globe,
+  Newspaper,
+  Palette,
+  Sparkles,
+} from "lucide-react";
+
+interface QuickActionHubProps {
+  adminName: string;
+  latestProjectId: string | null;
+}
+
+export function QuickActionHub({
+  adminName,
+  latestProjectId,
+}: QuickActionHubProps) {
+  const router = useRouter();
+  const [launching, setLaunching] = useState<"design" | "timeline" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const openEditorMode = async (mode: "design" | "timeline") => {
+    setError(null);
+    if (latestProjectId) {
+      router.push(`/editor/${latestProjectId}/${mode}`);
+      return;
+    }
+    setLaunching(mode);
+    try {
+      const res = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title:
+            mode === "design"
+              ? "New Flyer / Thumbnail Design"
+              : "New Video Timeline Project",
+        }),
+      });
+      const data = (await res.json()) as {
+        project?: { id: string };
+        id?: string;
+        error?: string;
+      };
+      const targetId = data.project?.id ?? data.id;
+      if (!res.ok || !targetId) {
+        throw new Error(data.error || "Unable to open studio");
+      }
+      router.push(`/editor/${targetId}/${mode}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to open editor");
+      setLaunching(null);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-8 py-4">
+      {/* Clean Header */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-primary">
+            Goonj Studio Workspace
+          </p>
+          <h1 className="mt-1 text-3xl font-bold tracking-tight">
+            Welcome, {adminName}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Choose a studio below to start creating flyers, videos, AI news, or managing your website.
+          </p>
+        </div>
+      </div>
+
+      {error && (
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">
+          {error}
+        </div>
+      )}
+
+      {/* 5 Premium Quick Action Buttons */}
+      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {/* 1. Konva Flyer & Thumbnail Studio */}
+        <button
+          type="button"
+          disabled={launching !== null}
+          onClick={() => openEditorMode("design")}
+          className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-blue-500/30 bg-gradient-to-br from-blue-600/15 via-indigo-600/10 to-card p-6 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-blue-500/60 hover:shadow-lg disabled:opacity-60 cursor-pointer"
+        >
+          <div>
+            <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-blue-600 text-white shadow-md">
+              <Palette className="h-6 w-6" />
+            </div>
+            <h2 className="mt-5 text-xl font-bold tracking-tight">
+              Konva Flyer &amp; Thumbnail
+            </h2>
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              फ्लायर (1:1, 4:5, 9:16) व यूट्यूब थंबनेल (16:9) डिज़ाइन और PNG/JPG डाउनलोड करें।
+            </p>
+          </div>
+          <div className="mt-6 flex items-center gap-2 text-sm font-semibold text-blue-500">
+            <span>
+              {launching === "design" ? "Opening Canvas..." : "Open Canvas Studio"}
+            </span>
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+          </div>
+        </button>
+
+        {/* 2. Video Timeline Editor (Remotion) */}
+        <button
+          type="button"
+          disabled={launching !== null}
+          onClick={() => openEditorMode("timeline")}
+          className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-rose-500/30 bg-gradient-to-br from-rose-600/15 via-orange-600/10 to-card p-6 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-rose-500/60 hover:shadow-lg disabled:opacity-60 cursor-pointer"
+        >
+          <div>
+            <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-rose-600 text-white shadow-md">
+              <Film className="h-6 w-6" />
+            </div>
+            <h2 className="mt-5 text-xl font-bold tracking-tight">
+              Video Timeline Editor
+            </h2>
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              Remotion मल्टी-ट्रैक टाइमलाइन, वॉइस, सबटाइटल, ब्लर व 1080p MP4 रेंडर करें।
+            </p>
+          </div>
+          <div className="mt-6 flex items-center gap-2 text-sm font-semibold text-rose-500">
+            <span>
+              {launching === "timeline" ? "Opening Timeline..." : "Open Video Timeline"}
+            </span>
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+          </div>
+        </button>
+
+        {/* 3. AI News Editor */}
+        <Link
+          href="/admin/ai-studio"
+          className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-purple-500/30 bg-gradient-to-br from-purple-600/15 via-violet-600/10 to-card p-6 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-purple-500/60 hover:shadow-lg"
+        >
+          <div>
+            <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-purple-600 text-white shadow-md">
+              <Sparkles className="h-6 w-6" />
+            </div>
+            <h2 className="mt-5 text-xl font-bold tracking-tight">
+              AI News Editor
+            </h2>
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              AI से न्यूज़ रीराइट, समरी, ट्रांसलेशन, हेडलाइन व फैक्ट-चेक करें।
+            </p>
+          </div>
+          <div className="mt-6 flex items-center gap-2 text-sm font-semibold text-purple-500">
+            <span>Open AI Studio</span>
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+          </div>
+        </Link>
+
+        {/* 4. Website CMS */}
+        <Link
+          href="/admin/website"
+          className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-600/15 via-teal-600/10 to-card p-6 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-emerald-500/60 hover:shadow-lg"
+        >
+          <div>
+            <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-md">
+              <Globe className="h-6 w-6" />
+            </div>
+            <h2 className="mt-5 text-xl font-bold tracking-tight">
+              Website CMS
+            </h2>
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              पब्लिक वेबसाइट पेजेस, गैलरी, ब्रांडिंग और सोशल मीडिया लिंक्स मैनेज करें।
+            </p>
+          </div>
+          <div className="mt-6 flex items-center gap-2 text-sm font-semibold text-emerald-500">
+            <span>Open Website CMS</span>
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+          </div>
+        </Link>
+
+        {/* 5. News Desk & Quick Add */}
+        <Link
+          href="/admin/news-desk"
+          className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-600/15 via-slate-600/10 to-card p-6 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-amber-500/60 hover:shadow-lg"
+        >
+          <div>
+            <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-amber-600 text-white shadow-md">
+              <Newspaper className="h-6 w-6" />
+            </div>
+            <h2 className="mt-5 text-xl font-bold tracking-tight">
+              News Desk &amp; Projects
+            </h2>
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              रिपोर्टर से आई खबरें देखें, अप्रूव करें और नए न्यूज़ प्रोजेक्ट्स खोलें।
+            </p>
+          </div>
+          <div className="mt-6 flex items-center gap-2 text-sm font-semibold text-amber-500">
+            <span>Open News Desk</span>
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+          </div>
+        </Link>
+      </div>
+    </div>
+  );
+}
