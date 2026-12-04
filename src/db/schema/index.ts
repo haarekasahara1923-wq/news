@@ -7,3 +7,4 @@ export * from "./ai";
 export * from "./safety";
 export * from "./cms";
 export * from "./designs";
+export * from "./video-projects";

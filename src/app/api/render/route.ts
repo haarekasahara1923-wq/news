@@ -23,6 +23,7 @@ const createRenderSchema = z.object({
     "GoonjFlyer",
     "GoonjVideoProject",
     "GoonjYtThumb",
+    "EditorComposition",
   ]),
   kind: z.enum(["video", "flyer", "thumbnail"]),
   aspectRatio: z.enum(["9:16", "16:9", "1:1", "4:5"]),

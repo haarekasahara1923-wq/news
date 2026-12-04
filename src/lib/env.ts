@@ -56,6 +56,16 @@ const serverEnvSchema = z.object({
     .min(1)
     .max(3)
     .default(2),
+  NEXT_PUBLIC_VIDEO_TIMELINE_ENABLED: z
+    .enum(["true", "false"])
+    .optional()
+    .default("true"),
+  NEXT_PUBLIC_VIDEO_PROXY_WIDTH: z.coerce
+    .number()
+    .int()
+    .min(360)
+    .max(1920)
+    .default(720),
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;

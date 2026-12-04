@@ -370,6 +370,13 @@ export function NewsEditor({ projectId }: { projectId: string }) {
         </div>
         <div className="flex items-center gap-2">
           <Link
+            href={`/editor/${projectId}/timeline`}
+            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/20"
+          >
+            <Film className="h-3.5 w-3.5" />
+            Timeline Editor
+          </Link>
+          <Link
             href={`/editor/${projectId}/design`}
             className="inline-flex items-center gap-1.5 rounded-md border border-border bg-secondary px-3 py-1.5 text-xs font-medium text-secondary-foreground hover:bg-secondary/80"
           >

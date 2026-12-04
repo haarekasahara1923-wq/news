@@ -67,3 +67,10 @@ Single-channel newsroom editor and reporter portal for **Goonj** (YouTube, Insta
   - Keep `NEXT_PUBLIC_ENABLE_POLOTNO_TRIAL=false` and `NEXT_PUBLIC_POLOTNO_KEY=` empty in **Production**.
   - To evaluate Polotno in a separate Vercel Preview environment, set `NEXT_PUBLIC_ENABLE_POLOTNO_TRIAL=true` and `NEXT_PUBLIC_POLOTNO_KEY=<key>` scoped strictly to **Preview** in Vercel Project Settings.
   - Run `npm run check:polotno` in CI to ensure Polotno is never enabled or bundled in production.
+
+## Video Timeline Editor (Remotion + Konva Overlay)
+
+- **Route**: `/editor/[projectId]/timeline` (accessible from the **Timeline Editor** button in `/editor/[projectId]`).
+- **Single Render Engine**: Preview uses `@remotion/player` with `EditorComposition` (`useProxyMedia: true` at `NEXT_PUBLIC_VIDEO_PROXY_WIDTH=720`), and final 1080p MP4 export uses the same `EditorComposition` via the existing Vercel Sandbox `renderMediaOnVercel` queue (`/api/video-projects/[id]/export`).
+- **Env Vars**: `NEXT_PUBLIC_VIDEO_TIMELINE_ENABLED=true`, `NEXT_PUBLIC_VIDEO_PROXY_WIDTH=720`.
+- **Remotion Licence Note**: Remotion is free for individuals and companies up to 3 people. If the team grows beyond 3 people, review and upgrade your Remotion licence accordingly. See `THIRD_PARTY.md` for all component licences.

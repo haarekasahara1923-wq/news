@@ -1,0 +1,450 @@
+import React from "react";
+import {
+  AbsoluteFill,
+  Audio,
+  Img,
+  OffthreadVideo,
+  Sequence,
+  interpolate,
+  useCurrentFrame,
+  useVideoConfig,
+} from "remotion";
+import { DevanagariFontGate, MatraSafeText } from "../components/MatraSafeText";
+import type {
+  GoonjVideoProject,
+  TimelineClip,
+} from "../../lib/video-timeline/types";
+
+export interface EditorCompositionProps {
+  project: GoonjVideoProject;
+  useProxyMedia?: boolean;
+}
+
+function resolveKeyframeValue(
+  clip: TimelineClip,
+  localSec: number,
+  key: "x" | "y" | "scale" | "opacity",
+  fallback: number
+): number {
+  const pts = clip.keyframes
+    .filter((k) => typeof k[key] === "number")
+    .sort((a, b) => a.timeSec - b.timeSec);
+  if (pts.length === 0) return fallback;
+  if (localSec <= pts[0].timeSec) return pts[0][key] ?? fallback;
+  if (localSec >= pts[pts.length - 1].timeSec) {
+    return pts[pts.length - 1][key] ?? fallback;
+  }
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    if (localSec >= a.timeSec && localSec <= b.timeSec) {
+      const span = Math.max(0.01, b.timeSec - a.timeSec);
+      const t = (localSec - a.timeSec) / span;
+      const va = a[key] ?? fallback;
+      const vb = b[key] ?? fallback;
+      return va + (vb - va) * t;
+    }
+  }
+  return fallback;
+}
+
+const ClipVisual: React.FC<{
+  clip: TimelineClip;
+  useProxyMedia: boolean;
+}> = ({ clip, useProxyMedia }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const localSec = frame / fps;
+
+  const x = resolveKeyframeValue(clip, localSec, "x", clip.transform.x);
+  const y = resolveKeyframeValue(clip, localSec, "y", clip.transform.y);
+  const scale = resolveKeyframeValue(clip, localSec, "scale", clip.transform.scale);
+  let opacity = resolveKeyframeValue(
+    clip,
+    localSec,
+    "opacity",
+    clip.transform.opacity
+  );
+
+  // Transition / Fade In & Out
+  if (clip.transitionIn === "fade" || clip.fadeInSec > 0) {
+    const fadeDur = Math.max(0.25, clip.fadeInSec || 0.35);
+    opacity *= interpolate(localSec, [0, fadeDur], [0, 1], {
+      extrapolateRight: "clamp",
+    });
+  }
+  if (clip.transitionOut === "fade" || clip.fadeOutSec > 0) {
+    const fadeDur = Math.max(0.25, clip.fadeOutSec || 0.35);
+    opacity *= interpolate(
+      localSec,
+      [Math.max(0, clip.durationSec - fadeDur), clip.durationSec],
+      [1, 0],
+      { extrapolateLeft: "clamp" }
+    );
+  }
+
+  let slideX = 0;
+  if (clip.transitionIn === "slide" || clip.textAnimation === "slide") {
+    slideX = interpolate(localSec, [0, 0.35], [-40, 0], {
+      extrapolateRight: "clamp",
+    });
+  }
+
+  const mediaUrl =
+    useProxyMedia && clip.proxyUrl ? clip.proxyUrl : clip.sourceUrl;
+
+  if (clip.kind === "image" && mediaUrl) {
+    return (
+      <div
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          width: clip.transform.width,
+          height: clip.transform.height,
+          opacity,
+          transform: `scale(${scale}) rotate(${clip.transform.rotation}deg)`,
+          overflow: "hidden",
+        }}
+      >
+        <Img
+          src={mediaUrl}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: clip.fitMode === "fit" ? "contain" : "cover",
+            objectPosition: `${clip.focalPoint.x * 100}% ${clip.focalPoint.y * 100}%`,
+          }}
+        />
+        {clip.mediaLabel !== "none" && (
+          <div
+            style={{
+              position: "absolute",
+              top: 16,
+              right: 16,
+              backgroundColor: "rgba(9, 13, 22, 0.78)",
+              color: "#FFFFFF",
+              fontSize: 20,
+              fontWeight: 700,
+              padding: "6px 12px",
+              borderRadius: 6,
+            }}
+          >
+            {clip.mediaLabel === "file_photo" ? "फाइल फोटो" : "प्रतीकात्मक तस्वीर"}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (clip.kind === "video" && mediaUrl) {
+    return (
+      <div
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          width: clip.transform.width,
+          height: clip.transform.height,
+          opacity,
+          transform: `scale(${scale}) rotate(${clip.transform.rotation}deg)`,
+          overflow: "hidden",
+        }}
+      >
+        <OffthreadVideo
+          src={mediaUrl}
+          startFrom={Math.round(clip.trimInSec * fps)}
+          playbackRate={clip.speed}
+          volume={clip.volume}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: clip.fitMode === "fit" ? "contain" : "cover",
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (clip.kind === "badge") {
+    return (
+      <div
+        style={{
+          position: "absolute",
+          left: x + slideX,
+          top: y,
+          width: clip.transform.width,
+          height: clip.transform.height,
+          opacity,
+          backgroundColor: clip.bgColor || "#DC2626",
+          color: clip.fill || "#FFFFFF",
+          borderRadius: 8,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: clip.fontSize,
+          fontWeight: 800,
+          transform: `scale(${scale}) rotate(${clip.transform.rotation}deg)`,
+          padding: "0 14px",
+        }}
+      >
+        {clip.text}
+      </div>
+    );
+  }
+
+  if (clip.kind === "text") {
+    const displayedText =
+      clip.textAnimation === "typewriter"
+        ? clip.text.slice(
+            0,
+            Math.max(
+              1,
+              Math.floor((localSec / Math.max(0.5, clip.durationSec * 0.6)) * clip.text.length)
+            )
+          )
+        : clip.text;
+
+    return (
+      <div
+        style={{
+          position: "absolute",
+          left: x + slideX,
+          top: y,
+          width: clip.transform.width,
+          minHeight: clip.transform.height,
+          opacity,
+          backgroundColor: clip.bgColor || "transparent",
+          borderRadius: clip.bgColor ? 12 : 0,
+          padding: clip.bgColor ? "12px 16px" : 0,
+          textAlign: clip.align,
+          transform: `scale(${scale}) rotate(${clip.transform.rotation}deg)`,
+        }}
+      >
+        <MatraSafeText
+          text={displayedText}
+          baseFontSize={clip.fontSize}
+          color={clip.fill}
+          maxLines={4}
+        />
+      </div>
+    );
+  }
+
+  if (clip.kind === "blur") {
+    return (
+      <div
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          width: clip.transform.width,
+          height: clip.transform.height,
+          backdropFilter: `blur(${clip.blurRadius}px)`,
+          WebkitBackdropFilter: `blur(${clip.blurRadius}px)`,
+          backgroundColor: "rgba(15, 23, 42, 0.25)",
+          borderRadius: 12,
+        }}
+      />
+    );
+  }
+
+  return null;
+};
+
+export const EditorComposition: React.FC<EditorCompositionProps> = ({
+  project,
+  useProxyMedia = false,
+}) => {
+  const frame = useCurrentFrame();
+  const { fps, width, height } = useVideoConfig();
+  const currentSec = frame / fps;
+
+  const trackMap = new Map(project.tracks.map((t) => [t.id, t]));
+  const visibleClips = project.clips.filter((c) => {
+    const tr = trackMap.get(c.trackId);
+    return !c.hidden && !tr?.hidden;
+  });
+
+  const mediaClips = visibleClips.filter(
+    (c) => c.kind === "video" || c.kind === "image"
+  );
+  const overlayClips = visibleClips.filter(
+    (c) => c.kind === "badge" || c.kind === "text" || c.kind === "shape"
+  );
+  const blurClips = visibleClips.filter((c) => c.kind === "blur");
+  const subtitleClips = project.meta.burnInSubtitles
+    ? visibleClips.filter((c) => c.kind === "subtitle")
+    : [];
+  const audioClips = visibleClips.filter((c) => c.kind === "audio");
+
+  const activeVoice = audioClips.some(
+    (c) =>
+      trackMap.get(c.trackId)?.type === "audio-voice" &&
+      !trackMap.get(c.trackId)?.muted &&
+      currentSec >= c.startSec &&
+      currentSec <= c.startSec + c.durationSec
+  );
+
+  const activeSub = subtitleClips.find(
+    (s) => currentSec >= s.startSec && currentSec <= s.startSec + s.durationSec
+  );
+
+  const tickerTranslate = interpolate(
+    frame % 420,
+    [0, 420],
+    [width, -width * 1.5]
+  );
+
+  return (
+    <DevanagariFontGate>
+      <AbsoluteFill
+        style={{
+          backgroundColor: project.meta.background || "#090D16",
+          fontFamily:
+            '"Noto Sans Devanagari", "Mukta", "Hind", system-ui, sans-serif',
+        }}
+      >
+        {/* Audio tracks */}
+        {audioClips.map((clip) => {
+          const track = trackMap.get(clip.trackId);
+          if (track?.muted || !clip.sourceUrl) return null;
+          const duckFactor =
+            clip.autoDucking && activeVoice ? 0.35 : 1;
+          return (
+            <Sequence
+              key={clip.id}
+              from={Math.round(clip.startSec * fps)}
+              durationInFrames={Math.max(1, Math.round(clip.durationSec * fps))}
+            >
+              <Audio
+                src={clip.sourceUrl}
+                volume={clip.volume * duckFactor}
+                playbackRate={clip.speed}
+              />
+            </Sequence>
+          );
+        })}
+
+        {/* Visual Media Clips */}
+        {mediaClips.map((clip) => (
+          <Sequence
+            key={clip.id}
+            from={Math.round(clip.startSec * fps)}
+            durationInFrames={Math.max(1, Math.round(clip.durationSec * fps))}
+          >
+            <ClipVisual clip={clip} useProxyMedia={useProxyMedia} />
+          </Sequence>
+        ))}
+
+        {/* Blur Boxes */}
+        {blurClips.map((clip) => (
+          <Sequence
+            key={clip.id}
+            from={Math.round(clip.startSec * fps)}
+            durationInFrames={Math.max(1, Math.round(clip.durationSec * fps))}
+          >
+            <ClipVisual clip={clip} useProxyMedia={useProxyMedia} />
+          </Sequence>
+        ))}
+
+        {/* Text, Badges & Overlays */}
+        {overlayClips.map((clip) => (
+          <Sequence
+            key={clip.id}
+            from={Math.round(clip.startSec * fps)}
+            durationInFrames={Math.max(1, Math.round(clip.durationSec * fps))}
+          >
+            <ClipVisual clip={clip} useProxyMedia={useProxyMedia} />
+          </Sequence>
+        ))}
+
+        {/* Burned-in Subtitles */}
+        {activeSub && (
+          <div
+            style={{
+              position: "absolute",
+              left: 48,
+              right: 48,
+              bottom: 112,
+              backgroundColor: "rgba(9, 13, 22, 0.85)",
+              borderRadius: 10,
+              padding: "10px 18px",
+              textAlign: "center",
+            }}
+          >
+            <MatraSafeText
+              text={activeSub.text}
+              baseFontSize={32}
+              color="#FFFFFF"
+              maxLines={2}
+            />
+          </div>
+        )}
+
+        {/* News Ticker Strip */}
+        {project.meta.tickerText && (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 64,
+              backgroundColor: project.meta.accentColor || "#DC2626",
+              display: "flex",
+              alignItems: "center",
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                whiteSpace: "nowrap",
+                color: "#FFFFFF",
+                fontSize: 26,
+                fontWeight: 700,
+                transform: `translateX(${tickerTranslate}px)`,
+              }}
+            >
+              {project.meta.tickerText}
+            </div>
+          </div>
+        )}
+
+        {/* Top-Right Channel Pill */}
+        <div
+          style={{
+            position: "absolute",
+            top: 24,
+            right: 28,
+            backgroundColor: "rgba(9, 13, 22, 0.72)",
+            color: "#FFFFFF",
+            padding: "8px 16px",
+            borderRadius: 999,
+            fontSize: 22,
+            fontWeight: 700,
+            border: `2px solid ${project.meta.accentColor || "#DC2626"}`,
+          }}
+        >
+          {project.meta.channelName || "Goonj"}
+        </div>
+
+        {/* Location / Reporter */}
+        {project.meta.location && height > 720 && (
+          <div
+            style={{
+              position: "absolute",
+              bottom: 72,
+              left: 28,
+              color: "#CBD5E1",
+              fontSize: 20,
+              fontWeight: 600,
+            }}
+          >
+            📍 {project.meta.location} • {project.meta.reporter}
+          </div>
+        )}
+      </AbsoluteFill>
+    </DevanagariFontGate>
+  );
+};

@@ -8,6 +8,12 @@ import {
   type VideoProjectProps,
 } from "./video/VideoTemplateEngine";
 import {
+  EditorComposition,
+  type EditorCompositionProps,
+} from "./video/EditorComposition";
+import { buildStarterVideoProject } from "../lib/video-timeline/presets";
+import { getVideoDimensions } from "../lib/video-timeline/types";
+import {
   DEFAULT_BRAND_PROPS,
   getDimensions,
   type FlyerProps,
@@ -117,6 +123,29 @@ export const RemotionRoot: React.FC = () => {
           badgeText: "बड़ी ख़बर",
           brand: DEFAULT_BRAND_PROPS,
         } satisfies YtThumbnailProps as unknown as Record<string, unknown>}
+      />
+
+      <Composition
+        id="EditorComposition"
+        component={EditorComposition as unknown as React.ComponentType<Record<string, unknown>>}
+        durationInFrames={450}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={{
+          project: buildStarterVideoProject({ templateId: "V1", ratio: "9:16" }),
+          useProxyMedia: false,
+        } satisfies EditorCompositionProps as unknown as Record<string, unknown>}
+        calculateMetadata={({ props }) => {
+          const p = props as unknown as EditorCompositionProps;
+          const dims = getVideoDimensions(p.project?.meta?.ratio ?? "9:16");
+          const durSec = Math.max(5, p.project?.meta?.durationSec ?? 15);
+          return {
+            width: dims.width,
+            height: dims.height,
+            durationInFrames: Math.round(durSec * 30),
+          };
+        }}
       />
     </>
   );
