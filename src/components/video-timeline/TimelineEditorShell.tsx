@@ -22,6 +22,8 @@ import {
   Image as ImageIcon,
   Layers,
   Lock,
+  Mic,
+  Music,
   Pause,
   Play,
   Plus,
@@ -30,6 +32,7 @@ import {
   Scissors,
   ShieldAlert,
   Sparkles,
+  Square,
   Trash2,
   Type,
   Undo2,
@@ -104,10 +107,14 @@ export function TimelineEditorShell({
   const [renderStatus, setRenderStatus] = useState<string | null>(null);
   const [rendering, setRendering] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [micRecording, setMicRecording] = useState(false);
 
   const playerRef = useRef<PlayerRef | null>(null);
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const audioInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const micChunksRef = useRef<Blob[]>([]);
   const pinchDistRef = useRef<number | null>(null);
 
   const proxyWidth = useMemo(() => {
@@ -531,8 +538,102 @@ export function TimelineEditorShell({
     );
   }
 
+  const toggleMicRecord = async () => {
+    if (micRecording) {
+      mediaRecorderRef.current?.stop();
+      setMicRecording(false);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      micChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) micChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(micChunksRef.current, { type: "audio/webm" });
+        const file = new File([blob], `voiceover-${Date.now()}.webm`, {
+          type: "audio/webm",
+        });
+        setUploading(true);
+        setStatusNote("Uploading voiceover...");
+        try {
+          const res = await uploadFileToCloudinary({ file });
+          const id = `voice-${Date.now().toString(36)}`;
+          commitProject((prev) =>
+            recomputeProjectDuration({
+              ...prev,
+              clips: [
+                ...prev.clips,
+                {
+                  id,
+                  trackId: "track-voice",
+                  kind: "audio",
+                  name: "Mic Voiceover",
+                  startSec: Number(currentSec.toFixed(2)),
+                  durationSec: res.durationSec ? Math.max(1, res.durationSec) : 5,
+                  sourceUrl: res.secureUrl,
+                  proxyUrl: res.secureUrl,
+                  cloudinaryPublicId: res.publicId,
+                  trimInSec: 0,
+                  trimOutSec: 0,
+                  speed: 1,
+                  volume: 1,
+                  fadeInSec: 0,
+                  fadeOutSec: 0,
+                  autoDucking: false,
+                  fitMode: "fill",
+                  focalPoint: { x: 0.5, y: 0.5 },
+                  transform: {
+                    x: 0,
+                    y: 0,
+                    width: 100,
+                    height: 40,
+                    scale: 1,
+                    rotation: 0,
+                    opacity: 1,
+                  },
+                  keyframes: [],
+                  transitionIn: "none",
+                  transitionOut: "none",
+                  text: "",
+                  fontFamily: "Noto Sans Devanagari",
+                  fontSize: 24,
+                  fill: "#FFFFFF",
+                  bgColor: "",
+                  align: "left",
+                  textAnimation: "none",
+                  mediaLabel: "none",
+                  blurRadius: 18,
+                  locked: false,
+                  hidden: false,
+                },
+              ],
+            })
+          );
+          setSelectedClipId(id);
+          setStatusNote("Voiceover added to Voiceover track");
+        } catch (err) {
+          setStatusNote(
+            err instanceof Error ? err.message : "Voiceover upload failed"
+          );
+        } finally {
+          setUploading(false);
+        }
+      };
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setMicRecording(true);
+      setStatusNote("Recording voiceover... click Stop Mic when done");
+    } catch {
+      setStatusNote("Microphone permission denied or unavailable");
+    }
+  };
+
   const dims = getVideoDimensions(project.meta.ratio);
-  const previewMaxH = 340;
+  const previewMaxH = 270;
   const previewScale = previewMaxH / dims.height;
   const previewW = Math.round(dims.width * previewScale);
   const previewH = Math.round(dims.height * previewScale);
@@ -551,7 +652,7 @@ export function TimelineEditorShell({
   ];
 
   return (
-    <div className="flex h-screen flex-col bg-slate-950 text-slate-100 select-none">
+    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100 select-none">
       {/* Top Bar */}
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2 text-xs">
         <div className="flex items-center gap-2">
@@ -775,21 +876,21 @@ export function TimelineEditorShell({
       </div>
 
       {/* Timeline Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-y border-slate-800 bg-slate-900 px-3 py-1.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-y border-slate-800 bg-slate-900 px-3 py-2 text-xs">
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex h-9 items-center gap-1 rounded bg-emerald-600 px-2.5 font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded bg-emerald-600 px-3 font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
           >
             <Plus className="h-3.5 w-3.5" />
-            {uploading ? "Uploading..." : "Media / Audio"}
+            {uploading ? "Uploading..." : "Import Video / Photo"}
           </button>
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*,video/*,audio/*"
+            accept="image/*,video/*"
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -797,6 +898,42 @@ export function TimelineEditorShell({
               e.target.value = "";
             }}
           />
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => audioInputRef.current?.click()}
+            className="inline-flex h-9 items-center gap-1.5 rounded bg-teal-700 px-3 font-medium text-white hover:bg-teal-600 disabled:opacity-50"
+          >
+            <Music className="h-3.5 w-3.5" />
+            + Add Music
+          </button>
+          <input
+            ref={audioInputRef}
+            type="file"
+            accept="audio/*"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) handleUploadMedia(f);
+              e.target.value = "";
+            }}
+          />
+          <button
+            type="button"
+            onClick={toggleMicRecord}
+            className={`inline-flex h-9 items-center gap-1.5 rounded px-3 font-medium text-white ${
+              micRecording
+                ? "animate-pulse bg-rose-600 hover:bg-rose-500"
+                : "bg-rose-700/80 hover:bg-rose-600"
+            }`}
+          >
+            {micRecording ? (
+              <Square className="h-3.5 w-3.5" />
+            ) : (
+              <Mic className="h-3.5 w-3.5" />
+            )}
+            {micRecording ? "Stop Mic" : "Record Mic"}
+          </button>
           <button
             type="button"
             onClick={() => addQuickClip("text")}
