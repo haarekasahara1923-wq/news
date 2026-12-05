@@ -1,4 +1,4 @@
-# Goonj Studio — Complete Editor Guide (Hindi & English)
+pls continue the # Goonj Studio — Complete Editor Guide (Hindi & English)
 
 ## 1. Admin Quick Action Dashboard (`/admin`)
 Admin login ke baad `/admin` par **5 Quick Action CTAs** dikhte hain:

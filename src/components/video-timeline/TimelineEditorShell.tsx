@@ -107,15 +107,26 @@ export function TimelineEditorShell({
   const [renderStatus, setRenderStatus] = useState<string | null>(null);
   const [rendering, setRendering] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [micRecording, setMicRecording] = useState(false);
 
   const playerRef = useRef<PlayerRef | null>(null);
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const audioInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const micChunksRef = useRef<Blob[]>([]);
   const pinchDistRef = useRef<number | null>(null);
+  const projectRef = useRef<GoonjVideoProject | null>(null);
+  const historyRef = useRef<GoonjVideoProject[]>([]);
+  const historyIdxRef = useRef<number>(0);
+
+  useEffect(() => {
+    projectRef.current = project;
+  }, [project]);
+
+  useEffect(() => {
+    historyRef.current = history;
+    historyIdxRef.current = historyIdx;
+  }, [history, historyIdx]);
 
   const proxyWidth = useMemo(() => {
     const raw = Number(process.env.NEXT_PUBLIC_VIDEO_PROXY_WIDTH ?? "720");
@@ -204,42 +215,50 @@ export function TimelineEditorShell({
 
   const commitProject = useCallback(
     (updater: (prev: GoonjVideoProject) => GoonjVideoProject) => {
-      setProject((prev) => {
-        if (!prev) return prev;
-        const next = updater(prev);
-        setHistory((hist) => {
-          const sliced = hist.slice(0, historyIdx + 1);
-          const pushed = [...sliced, next].slice(-MAX_HISTORY);
-          setHistoryIdx(pushed.length - 1);
-          return pushed;
-        });
-        if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-        autosaveTimerRef.current = setTimeout(() => {
-          saveToServer(next, false);
-        }, 900);
-        return next;
-      });
+      const prev = projectRef.current;
+      if (!prev) return;
+      const next = updater(prev);
+      projectRef.current = next;
+      setProject(next);
+
+      const sliced = historyRef.current.slice(0, historyIdxRef.current + 1);
+      const pushed = [...sliced, next].slice(-MAX_HISTORY);
+      historyRef.current = pushed;
+      historyIdxRef.current = pushed.length - 1;
+      setHistory(pushed);
+      setHistoryIdx(pushed.length - 1);
+
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = setTimeout(() => {
+        saveToServer(next, false);
+      }, 900);
     },
-    [historyIdx, saveToServer]
+    [saveToServer]
   );
 
   const undo = useCallback(() => {
-    if (historyIdx <= 0) return;
-    const idx = historyIdx - 1;
+    if (historyIdxRef.current <= 0) return;
+    const idx = historyIdxRef.current - 1;
+    const snap = historyRef.current[idx];
+    if (!snap) return;
+    historyIdxRef.current = idx;
+    projectRef.current = snap;
     setHistoryIdx(idx);
-    const snap = history[idx];
     setProject(snap);
     saveToServer(snap, false);
-  }, [history, historyIdx, saveToServer]);
+  }, [saveToServer]);
 
   const redo = useCallback(() => {
-    if (historyIdx >= history.length - 1) return;
-    const idx = historyIdx + 1;
+    if (historyIdxRef.current >= historyRef.current.length - 1) return;
+    const idx = historyIdxRef.current + 1;
+    const snap = historyRef.current[idx];
+    if (!snap) return;
+    historyIdxRef.current = idx;
+    projectRef.current = snap;
     setHistoryIdx(idx);
-    const snap = history[idx];
     setProject(snap);
     saveToServer(snap, false);
-  }, [history, historyIdx, saveToServer]);
+  }, [saveToServer]);
 
   const seekToSec = useCallback((sec: number) => {
     const clamped = Math.max(0, sec);
@@ -310,17 +329,25 @@ export function TimelineEditorShell({
   };
 
   const handleUploadMedia = async (file: File) => {
-    if (!project) return;
+    const cur = projectRef.current;
+    if (!cur) return;
     setUploading(true);
-    setStatusNote("Uploading media...");
+    setUploadProgress(0);
+    setStatusNote(`Uploading ${file.name}...`);
     try {
-      const res = await uploadFileToCloudinary({ file });
-      const dims = getVideoDimensions(project.meta.ratio);
+      const res = await uploadFileToCloudinary({
+        file,
+        onProgress: (pct) => {
+          setUploadProgress(pct);
+          setStatusNote(`Uploading ${file.name}... ${pct}%`);
+        },
+      });
+      const dims = getVideoDimensions(cur.meta.ratio);
       const isAudio = res.kind === "audio";
       const trackId = isAudio ? "track-music" : "track-video";
       const id = `clip-${Date.now().toString(36)}`;
 
-      const trackClips = project.clips.filter((c) => c.trackId === trackId);
+      const trackClips = cur.clips.filter((c) => c.trackId === trackId);
       const nextStart = trackClips.reduce(
         (acc, c) => Math.max(acc, c.startSec + c.durationSec),
         0
@@ -460,7 +487,39 @@ export function TimelineEditorShell({
       recomputeProjectDuration({ ...prev, clips: [...prev.clips, newClip] })
     );
     setSelectedClipId(id);
+    setStatusNote(`Added ${newClip.name} at ${currentSec.toFixed(1)}s`);
   };
+
+  const handleSplitAtPlayhead = useCallback(() => {
+    const cur = projectRef.current;
+    if (!cur) return;
+    const target =
+      (selectedClipId
+        ? cur.clips.find((c) => c.id === selectedClipId)
+        : undefined) ??
+      cur.clips.find(
+        (c) =>
+          (c.kind === "video" || c.kind === "image" || c.kind === "audio") &&
+          currentSec > c.startSec + 0.25 &&
+          currentSec < c.startSec + c.durationSec - 0.25
+      );
+
+    if (!target) {
+      setStatusNote("Select a clip & move the red playhead inside it to split");
+      return;
+    }
+    if (
+      currentSec <= target.startSec + 0.25 ||
+      currentSec >= target.startSec + target.durationSec - 0.25
+    ) {
+      setStatusNote(
+        `Move playhead inside "${target.name}" (${target.startSec.toFixed(1)}s–${(target.startSec + target.durationSec).toFixed(1)}s) to split`
+      );
+      return;
+    }
+    commitProject((prev) => splitClipAtTime(prev, target.id, currentSec));
+    setStatusNote(`Split "${target.name}" at ${currentSec.toFixed(1)}s`);
+  }, [selectedClipId, currentSec, commitProject]);
 
   const handleRenderMp4 = async () => {
     if (!videoProjectId || !project) return;
@@ -878,46 +937,39 @@ export function TimelineEditorShell({
       {/* Timeline Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-y border-slate-800 bg-slate-900 px-3 py-2 text-xs">
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            disabled={uploading}
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex h-9 items-center gap-1.5 rounded bg-emerald-600 px-3 font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-          >
+          <label className="relative inline-flex h-9 cursor-pointer items-center gap-1.5 rounded bg-emerald-600 px-3 font-semibold text-white hover:bg-emerald-500">
             <Plus className="h-3.5 w-3.5" />
-            {uploading ? "Uploading..." : "Import Video / Photo"}
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*,video/*"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) handleUploadMedia(f);
-              e.target.value = "";
-            }}
-          />
-          <button
-            type="button"
-            disabled={uploading}
-            onClick={() => audioInputRef.current?.click()}
-            className="inline-flex h-9 items-center gap-1.5 rounded bg-teal-700 px-3 font-medium text-white hover:bg-teal-600 disabled:opacity-50"
-          >
+            <span>
+              {uploading ? `Uploading ${uploadProgress}%` : "Import Video / Photo"}
+            </span>
+            <input
+              type="file"
+              accept="image/*,video/*"
+              disabled={uploading}
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handleUploadMedia(f);
+                e.target.value = "";
+              }}
+            />
+          </label>
+
+          <label className="relative inline-flex h-9 cursor-pointer items-center gap-1.5 rounded bg-teal-700 px-3 font-medium text-white hover:bg-teal-600">
             <Music className="h-3.5 w-3.5" />
-            + Add Music
-          </button>
-          <input
-            ref={audioInputRef}
-            type="file"
-            accept="audio/*"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) handleUploadMedia(f);
-              e.target.value = "";
-            }}
-          />
+            <span>+ Add Music</span>
+            <input
+              type="file"
+              accept="audio/*"
+              disabled={uploading}
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handleUploadMedia(f);
+                e.target.value = "";
+              }}
+            />
+          </label>
           <button
             type="button"
             onClick={toggleMicRecord}
@@ -967,30 +1019,24 @@ export function TimelineEditorShell({
         </div>
 
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleSplitAtPlayhead}
+            className="inline-flex h-9 items-center gap-1 rounded bg-slate-800 px-2.5 hover:bg-slate-700"
+            title="Split at playhead (S)"
+          >
+            <Scissors className="h-3.5 w-3.5" />
+            Split
+          </button>
           {selectedClip && (
-            <>
-              <button
-                type="button"
-                onClick={() =>
-                  commitProject((prev) =>
-                    splitClipAtTime(prev, selectedClip.id, currentSec)
-                  )
-                }
-                className="inline-flex h-9 items-center gap-1 rounded bg-slate-800 px-2.5 hover:bg-slate-700"
-                title="Split at playhead (S)"
-              >
-                <Scissors className="h-3.5 w-3.5" />
-                Split
-              </button>
-              <button
-                type="button"
-                onClick={() => setMobileSheetOpen(true)}
-                className="inline-flex h-9 items-center gap-1 rounded bg-blue-600/30 px-2.5 text-blue-300 ring-1 ring-blue-500 lg:hidden"
-              >
-                <Layers className="h-3.5 w-3.5" />
-                Edit Clip
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => setMobileSheetOpen(true)}
+              className="inline-flex h-9 items-center gap-1 rounded bg-blue-600/30 px-2.5 text-blue-300 ring-1 ring-blue-500 lg:hidden"
+            >
+              <Layers className="h-3.5 w-3.5" />
+              Edit Clip
+            </button>
           )}
           <button
             type="button"
@@ -1207,18 +1253,18 @@ export function TimelineEditorShell({
                               const finalStart = snapEnabled
                                 ? snapTime(rawStart, snapCandidates).snappedSec
                                 : Number(rawStart.toFixed(2));
-                              setProject((prev) =>
-                                prev
-                                  ? {
-                                      ...prev,
-                                      clips: prev.clips.map((c) =>
-                                        c.id === clip.id
-                                          ? { ...c, startSec: finalStart }
-                                          : c
-                                      ),
-                                    }
-                                  : prev
-                              );
+                              const cur = projectRef.current;
+                              if (!cur) return;
+                              const next = {
+                                ...cur,
+                                clips: cur.clips.map((c) =>
+                                  c.id === clip.id
+                                    ? { ...c, startSec: finalStart }
+                                    : c
+                                ),
+                              };
+                              projectRef.current = next;
+                              setProject(next);
                             };
                             const onUp = () => {
                               el.removeEventListener("pointermove", onMove);
@@ -1252,11 +1298,11 @@ export function TimelineEditorShell({
                               const onMove = (ev: PointerEvent) => {
                                 const nextStart =
                                   origStart + (ev.clientX - startX) / pxPerSec;
-                                setProject((prev) =>
-                                  prev
-                                    ? trimClip(prev, clip.id, "start", nextStart)
-                                    : prev
-                                );
+                                const cur = projectRef.current;
+                                if (!cur) return;
+                                const next = trimClip(cur, clip.id, "start", nextStart);
+                                projectRef.current = next;
+                                setProject(next);
                               };
                               const onUp = () => {
                                 el.removeEventListener("pointermove", onMove);
@@ -1288,11 +1334,11 @@ export function TimelineEditorShell({
                               const onMove = (ev: PointerEvent) => {
                                 const nextEnd =
                                   origEnd + (ev.clientX - startX) / pxPerSec;
-                                setProject((prev) =>
-                                  prev
-                                    ? trimClip(prev, clip.id, "end", nextEnd)
-                                    : prev
-                                );
+                                const cur = projectRef.current;
+                                if (!cur) return;
+                                const next = trimClip(cur, clip.id, "end", nextEnd);
+                                projectRef.current = next;
+                                setProject(next);
                               };
                               const onUp = () => {
                                 el.removeEventListener("pointermove", onMove);
@@ -1425,6 +1471,51 @@ function ClipInspector({
             Ripple
           </button>
         </div>
+      </div>
+
+      {/* Timing & Trim Controls */}
+      <div className="grid grid-cols-3 gap-2 rounded border border-slate-800 bg-slate-950/60 p-2">
+        <label className="block space-y-1">
+          <span className="text-[11px] text-slate-400">Start (s)</span>
+          <input
+            type="number"
+            min={0}
+            step={0.5}
+            value={clip.startSec}
+            onChange={(e) =>
+              onUpdate({ startSec: Math.max(0, Number(e.target.value) || 0) })
+            }
+            className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+          />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[11px] text-slate-400">Duration (s)</span>
+          <input
+            type="number"
+            min={0.4}
+            step={0.5}
+            value={clip.durationSec}
+            onChange={(e) =>
+              onUpdate({
+                durationSec: Math.max(0.4, Number(e.target.value) || 0.5),
+              })
+            }
+            className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+          />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[11px] text-slate-400">Trim In (s)</span>
+          <input
+            type="number"
+            min={0}
+            step={0.5}
+            value={clip.trimInSec}
+            onChange={(e) =>
+              onUpdate({ trimInSec: Math.max(0, Number(e.target.value) || 0) })
+            }
+            className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+          />
+        </label>
       </div>
 
       {(clip.kind === "text" ||
