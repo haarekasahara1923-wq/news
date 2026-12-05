@@ -53,6 +53,10 @@ export function DesignEditorShell({ projectId }: { projectId: string }) {
     "idle" | "saving" | "saved" | "error"
   >("idle");
   const [creating, setCreating] = useState(false);
+  const [showBlankModal, setShowBlankModal] = useState(false);
+  const [blankWidth, setBlankWidth] = useState(1080);
+  const [blankHeight, setBlankHeight] = useState(1080);
+  const [blankBg, setBlankBg] = useState("#0F172A");
 
   useEffect(() => {
     let cancelled = false;
@@ -196,6 +200,59 @@ export function DesignEditorShell({ projectId }: { projectId: string }) {
     [activeDesignId]
   );
 
+  const handleCreateBlank = async () => {
+    const w = Math.min(4096, Math.max(300, Math.round(blankWidth) || 1080));
+    const h = Math.min(4096, Math.max(300, Math.round(blankHeight) || 1080));
+    const ratio: DesignRatio =
+      w === 1080 && h === 1080
+        ? "1:1"
+        : w === 1080 && h === 1350
+        ? "4:5"
+        : w === 1080 && h === 1920
+        ? "9:16"
+        : w === 1280 && h === 720
+        ? "16:9"
+        : "custom";
+    const blankDesign: GoonjDesign = {
+      version: 1,
+      type: w > h ? "thumbnail" : "flyer",
+      ratio,
+      width: w,
+      height: h,
+      background: {
+        type: "solid",
+        color: blankBg,
+        gradientStart: blankBg,
+        gradientEnd: blankBg,
+      },
+      layers: [],
+    };
+    setCreating(true);
+    try {
+      const res = await fetch("/api/designs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId,
+          type: blankDesign.type,
+          ratio,
+          json: blankDesign,
+        }),
+      });
+      if (!res.ok) throw new Error("Failed to create blank canvas");
+      const { design } = (await res.json()) as { design: DesignRecord };
+      const parsed = goonjDesignSchema.parse(design.json);
+      setDesigns((prev) => [design, ...prev]);
+      setActiveDesignId(design.id);
+      setActiveJson(parsed);
+      setShowBlankModal(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Blank create failed");
+    } finally {
+      setCreating(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex h-[calc(100vh-56px)] items-center justify-center bg-slate-950 text-sm text-slate-300">
@@ -220,22 +277,24 @@ export function DesignEditorShell({ projectId }: { projectId: string }) {
 
   return (
     <div className="flex flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-200">
-        <div className="flex items-center gap-3">
+      {/* Compact single-row scrollable header on mobile */}
+      <div className="flex items-center justify-between gap-2 overflow-x-auto whitespace-nowrap border-b border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200">
+        <div className="flex shrink-0 items-center gap-2">
           <Link
             href={`/editor/${projectId}`}
-            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700"
+            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Back to News Editor
+            <span className="hidden sm:inline">Back to News Editor</span>
+            <span className="sm:hidden">Back</span>
           </Link>
-          <span className="inline-flex items-center gap-1 font-semibold text-sky-400">
+          <span className="hidden md:inline-flex items-center gap-1 font-semibold text-sky-400">
             <Sparkles className="h-3.5 w-3.5" />
-            Goonj Canvas Studio (Konva)
+            Goonj Canvas Studio
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           <select
             value={activeDesignId}
             onChange={(e) => {
@@ -248,7 +307,7 @@ export function DesignEditorShell({ projectId }: { projectId: string }) {
                 }
               }
             }}
-            className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs"
+            className="rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[11px]"
             aria-label="Select saved design"
           >
             {designs.map((d, i) => (
@@ -261,23 +320,116 @@ export function DesignEditorShell({ projectId }: { projectId: string }) {
           <button
             type="button"
             disabled={creating}
-            onClick={() => handleCreateNew("flyer", "1:1")}
-            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1 hover:bg-slate-700 disabled:opacity-50"
+            onClick={() => setShowBlankModal(true)}
+            className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2 py-1 font-medium text-white hover:bg-emerald-600 disabled:opacity-50"
           >
             <Plus className="h-3.5 w-3.5" />
-            New Flyer (1:1)
+            Blank
+          </button>
+
+          <button
+            type="button"
+            disabled={creating}
+            onClick={() => handleCreateNew("flyer", "1:1")}
+            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-50"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Flyer
           </button>
           <button
             type="button"
             disabled={creating}
             onClick={() => handleCreateNew("thumbnail", "16:9")}
-            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1 hover:bg-slate-700 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-50"
           >
             <Plus className="h-3.5 w-3.5" />
-            New YT Thumb (16:9)
+            YT Thumb
           </button>
         </div>
       </div>
+
+      {/* Custom Blank Canvas Size Modal */}
+      {showBlankModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-sm space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-4 text-xs text-slate-100 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold">New Blank Canvas (Custom Size)</h2>
+              <button
+                type="button"
+                onClick={() => setShowBlankModal(false)}
+                className="rounded bg-slate-800 px-2 py-1 hover:bg-slate-700"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {[
+                { label: "1:1 Square (1080×1080)", w: 1080, h: 1080 },
+                { label: "4:5 Portrait (1080×1350)", w: 1080, h: 1350 },
+                { label: "9:16 Story (1080×1920)", w: 1080, h: 1920 },
+                { label: "16:9 YouTube (1280×720)", w: 1280, h: 720 },
+              ].map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  onClick={() => {
+                    setBlankWidth(p.w);
+                    setBlankHeight(p.h);
+                  }}
+                  className={`rounded border px-2 py-1.5 text-left ${
+                    blankWidth === p.w && blankHeight === p.h
+                      ? "border-blue-500 bg-blue-950/50 text-white"
+                      : "border-slate-700 bg-slate-800 text-slate-300"
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <label className="block space-y-1">
+                <span className="text-slate-400">Width (px)</span>
+                <input
+                  type="number"
+                  min={300}
+                  max={4096}
+                  value={blankWidth}
+                  onChange={(e) => setBlankWidth(Number(e.target.value) || 1080)}
+                  className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1.5 text-white"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-slate-400">Height (px)</span>
+                <input
+                  type="number"
+                  min={300}
+                  max={4096}
+                  value={blankHeight}
+                  onChange={(e) => setBlankHeight(Number(e.target.value) || 1080)}
+                  className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1.5 text-white"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-slate-400">BG Color</span>
+                <input
+                  type="color"
+                  value={blankBg}
+                  onChange={(e) => setBlankBg(e.target.value)}
+                  className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800"
+                />
+              </label>
+            </div>
+            <button
+              type="button"
+              disabled={creating}
+              onClick={handleCreateBlank}
+              className="w-full rounded bg-emerald-600 py-2 font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {creating ? "Creating..." : `Create Blank (${blankWidth}×${blankHeight})`}
+            </button>
+          </div>
+        </div>
+      )}
 
       <KonvaCanvasEditor
         key={activeDesignId}

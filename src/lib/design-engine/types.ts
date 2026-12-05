@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const designRatioSchema = z.enum(["1:1", "4:5", "9:16", "16:9"]);
+export const designRatioSchema = z.enum(["1:1", "4:5", "9:16", "16:9", "custom"]);
 export type DesignRatio = z.infer<typeof designRatioSchema>;
 
 export const designTypeSchema = z.enum(["flyer", "thumbnail"]);
@@ -70,17 +70,41 @@ export const imageLayerSchema = baseLayerSchema.extend({
   contrast: z.number().min(-100).max(100).default(0),
   blurRadius: z.number().min(0).max(40).default(0),
   cornerRadius: z.number().min(0).max(500).default(12),
+  stroke: z.string().optional(),
+  strokeWidth: z.number().min(0).max(40).optional(),
+  crop: z
+    .object({
+      xPct: z.number().min(0).max(0.9).default(0),
+      yPct: z.number().min(0).max(0.9).default(0),
+      wPct: z.number().min(0.1).max(1).default(1),
+      hPct: z.number().min(0.1).max(1).default(1),
+    })
+    .optional(),
 });
 
 export const shapeLayerSchema = baseLayerSchema.extend({
   type: z.literal("shape"),
   shapeKind: z
-    .enum(["rect", "circle", "line", "arrow", "triangle", "star"])
+    .enum([
+      "rect",
+      "circle",
+      "line",
+      "arrow",
+      "triangle",
+      "star",
+      "pill",
+      "diamond",
+      "hexagon",
+    ])
     .default("rect"),
   fill: z.string().default("#1D4ED8"),
   stroke: z.string().optional(),
   strokeWidth: z.number().default(0),
   cornerRadius: z.number().default(0),
+  fillImageUrl: z.string().optional(),
+  fillImageScale: z.number().min(0.5).max(3).optional(),
+  fillImageOffsetX: z.number().min(-500).max(500).optional(),
+  fillImageOffsetY: z.number().min(-500).max(500).optional(),
 });
 
 export const badgeLayerSchema = baseLayerSchema.extend({
@@ -90,6 +114,8 @@ export const badgeLayerSchema = baseLayerSchema.extend({
   textColor: z.string().default("#FFFFFF"),
   fontSize: z.number().default(24),
   cornerRadius: z.number().default(8),
+  stroke: z.string().optional(),
+  strokeWidth: z.number().min(0).max(20).optional(),
 });
 
 export const qrLayerSchema = baseLayerSchema.extend({

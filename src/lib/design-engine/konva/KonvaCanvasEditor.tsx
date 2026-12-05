@@ -73,13 +73,38 @@ import {
 } from "@/lib/design-engine/presets";
 import { uploadFileToCloudinary } from "@/lib/upload-client";
 
-const DEVANAGARI_FONTS = [
+const DEFAULT_FONTS = [
   "Noto Sans Devanagari",
   "Mukta",
   "Hind",
+  "Rozha One",
+  "Kalam",
+  "Yatra One",
+  "Teko",
+  "Tiro Devanagari Hindi",
+  "Laila",
   "Poppins",
+  "Montserrat",
+  "Playfair Display",
   "Inter",
 ];
+
+function injectAndLoadGoogleFont(fontName: string) {
+  if (typeof document === "undefined") return;
+  const clean = fontName.trim();
+  if (!clean) return;
+  const id = `gfont-${clean.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  if (!document.getElementById(id)) {
+    const link = document.createElement("link");
+    link.id = id;
+    link.rel = "stylesheet";
+    link.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(clean)}:wght@400;600;700;800&display=swap`;
+    document.head.appendChild(link);
+  }
+  if ("fonts" in document) {
+    document.fonts.load(`700 32px "${clean}"`).catch(() => undefined);
+  }
+}
 
 const BADGE_PRESETS = [
   "ब्रेकिंग न्यूज़",
@@ -164,10 +189,21 @@ function CanvasImageNode({
 }) {
   const img = useCorsImage(layer.src);
 
+  const cropObj =
+    img && layer.crop
+      ? {
+          x: Math.round(img.naturalWidth * layer.crop.xPct),
+          y: Math.round(img.naturalHeight * layer.crop.yPct),
+          width: Math.max(10, Math.round(img.naturalWidth * layer.crop.wPct)),
+          height: Math.max(10, Math.round(img.naturalHeight * layer.crop.hPct)),
+        }
+      : undefined;
+
   return (
     <KonvaImage
       id={layer.id}
       image={img ?? undefined}
+      crop={cropObj}
       x={layer.x}
       y={layer.y}
       width={layer.width}
@@ -200,8 +236,218 @@ function CanvasImageNode({
           rotation: Math.round(node.rotation()),
         });
       }}
-      stroke={isSelected ? "#38BDF8" : undefined}
-      strokeWidth={isSelected ? 1 : 0}
+      stroke={layer.strokeWidth ? layer.stroke ?? "#FFFFFF" : isSelected ? "#38BDF8" : undefined}
+      strokeWidth={layer.strokeWidth ? layer.strokeWidth : isSelected ? 1 : 0}
+    />
+  );
+}
+
+function CanvasShapeNode({
+  layer,
+  draggable,
+  onSelect,
+  onDragMove,
+  onDragEnd,
+  onChange,
+}: {
+  layer: ShapeLayer;
+  draggable: boolean;
+  onSelect: () => void;
+  onDragMove: (e: Konva.KonvaEventObject<DragEvent>) => void;
+  onDragEnd: (e: Konva.KonvaEventObject<DragEvent>) => void;
+  onChange: (patch: Partial<ShapeLayer>) => void;
+}) {
+  const fillImg = useCorsImage(layer.fillImageUrl ?? "");
+  const w = layer.width;
+  const h = layer.height;
+  const r = Math.min(w, h) / 2;
+
+  if (layer.fillImageUrl && fillImg) {
+    const scale = layer.fillImageScale ?? 1;
+    const offX = layer.fillImageOffsetX ?? 0;
+    const offY = layer.fillImageOffsetY ?? 0;
+
+    return (
+      <Group
+        id={layer.id}
+        x={layer.x}
+        y={layer.y}
+        width={w}
+        height={h}
+        rotation={layer.rotation}
+        opacity={layer.opacity}
+        draggable={draggable}
+        onClick={onSelect}
+        onTap={onSelect}
+        onDragMove={onDragMove}
+        onDragEnd={onDragEnd}
+        onTransformEnd={(e) => {
+          const node = e.target;
+          const sx = node.scaleX();
+          const sy = node.scaleY();
+          node.scaleX(1);
+          node.scaleY(1);
+          onChange({
+            x: Math.round(node.x()),
+            y: Math.round(node.y()),
+            width: Math.max(20, Math.round(w * sx)),
+            height: Math.max(20, Math.round(h * sy)),
+            rotation: Math.round(node.rotation()),
+          });
+        }}
+        clipFunc={(ctx) => {
+          ctx.beginPath();
+          if (layer.shapeKind === "circle") {
+            ctx.arc(w / 2, h / 2, r, 0, Math.PI * 2);
+          } else if (layer.shapeKind === "triangle") {
+            ctx.moveTo(w / 2, 0);
+            ctx.lineTo(w, h);
+            ctx.lineTo(0, h);
+            ctx.closePath();
+          } else if (layer.shapeKind === "diamond") {
+            ctx.moveTo(w / 2, 0);
+            ctx.lineTo(w, h / 2);
+            ctx.lineTo(w / 2, h);
+            ctx.lineTo(0, h / 2);
+            ctx.closePath();
+          } else if (layer.shapeKind === "pill") {
+            const rad = Math.min(w, h) / 2;
+            ctx.roundRect(0, 0, w, h, rad);
+          } else {
+            ctx.roundRect(0, 0, w, h, layer.cornerRadius || 0);
+          }
+        }}
+      >
+        <KonvaImage
+          image={fillImg}
+          x={offX}
+          y={offY}
+          width={w * scale}
+          height={h * scale}
+        />
+        {(layer.strokeWidth ?? 0) > 0 && (
+          <Rect
+            width={w}
+            height={h}
+            stroke={layer.stroke ?? "#FFFFFF"}
+            strokeWidth={layer.strokeWidth}
+            cornerRadius={
+              layer.shapeKind === "circle" || layer.shapeKind === "pill"
+                ? r
+                : layer.cornerRadius
+            }
+            listening={false}
+          />
+        )}
+      </Group>
+    );
+  }
+
+  const common = {
+    id: layer.id,
+    x: layer.x,
+    y: layer.y,
+    rotation: layer.rotation,
+    opacity: layer.opacity,
+    draggable,
+    fill: layer.fill,
+    stroke: layer.stroke,
+    strokeWidth: layer.strokeWidth,
+    onClick: onSelect,
+    onTap: onSelect,
+    onDragMove,
+    onDragEnd,
+  };
+
+  if (layer.shapeKind === "circle") {
+    return <Circle {...common} x={layer.x + r} y={layer.y + r} radius={r} />;
+  }
+  if (layer.shapeKind === "triangle") {
+    return (
+      <RegularPolygon
+        {...common}
+        x={layer.x + r}
+        y={layer.y + r}
+        sides={3}
+        radius={r}
+      />
+    );
+  }
+  if (layer.shapeKind === "diamond") {
+    return (
+      <RegularPolygon
+        {...common}
+        x={layer.x + r}
+        y={layer.y + r}
+        sides={4}
+        radius={r}
+      />
+    );
+  }
+  if (layer.shapeKind === "hexagon") {
+    return (
+      <RegularPolygon
+        {...common}
+        x={layer.x + r}
+        y={layer.y + r}
+        sides={6}
+        radius={r}
+      />
+    );
+  }
+  if (layer.shapeKind === "star") {
+    return (
+      <Star
+        {...common}
+        x={layer.x + r}
+        y={layer.y + r}
+        numPoints={5}
+        innerRadius={r / 2}
+        outerRadius={r}
+      />
+    );
+  }
+  if (layer.shapeKind === "arrow") {
+    return (
+      <Arrow
+        {...common}
+        points={[0, 0, w, 0]}
+        pointerLength={18}
+        pointerWidth={18}
+      />
+    );
+  }
+  if (layer.shapeKind === "line") {
+    return (
+      <Line
+        {...common}
+        points={[0, 0, w, 0]}
+        stroke={layer.fill}
+        strokeWidth={Math.max(4, layer.strokeWidth || 6)}
+      />
+    );
+  }
+
+  return (
+    <Rect
+      {...common}
+      width={w}
+      height={h}
+      cornerRadius={layer.shapeKind === "pill" ? Math.min(w, h) / 2 : layer.cornerRadius}
+      onTransformEnd={(e) => {
+        const node = e.target;
+        const sx = node.scaleX();
+        const sy = node.scaleY();
+        node.scaleX(1);
+        node.scaleY(1);
+        onChange({
+          x: Math.round(node.x()),
+          y: Math.round(node.y()),
+          width: Math.max(16, Math.round(node.width() * sx)),
+          height: Math.max(16, Math.round(node.height() * sy)),
+          rotation: Math.round(node.rotation()),
+        });
+      }}
     />
   );
 }
@@ -344,6 +590,11 @@ export default function KonvaCanvasEditor({
     "inspector" | "layers" | "templates" | "brand" | "gallery"
   >("inspector");
   const [dragLayerId, setDragLayerId] = useState<string | null>(null);
+  const [showMoreTools, setShowMoreTools] = useState(false);
+  const [showCropPanel, setShowCropPanel] = useState(false);
+  const [customFonts, setCustomFonts] = useState<string[]>(DEFAULT_FONTS);
+  const [newFontInput, setNewFontInput] = useState("");
+  const pinchDistRef = useRef<number | null>(null);
   const [showGuides, setShowGuides] = useState<boolean>(true);
   const [snapGuideX, setSnapGuideX] = useState<number | null>(null);
   const [snapGuideY, setSnapGuideY] = useState<number | null>(null);
@@ -394,7 +645,7 @@ export default function KonvaCanvasEditor({
   // Preload Devanagari fonts
   useEffect(() => {
     if (typeof document === "undefined" || !("fonts" in document)) return;
-    for (const font of DEVANAGARI_FONTS) {
+    for (const font of DEFAULT_FONTS.slice(0, 4)) {
       document.fonts.load(`700 32px "${font}"`).catch(() => undefined);
     }
   }, []);
@@ -804,6 +1055,27 @@ export default function KonvaCanvasEditor({
     }
   };
 
+  const handleShapeImageUpload = async (file: File, targetShapeId: string) => {
+    setUploadingImage(true);
+    setStatusNote("Inserting image into shape...");
+    try {
+      const uploaded = await uploadFileToCloudinary({ file });
+      updateLayer(targetShapeId, {
+        fillImageUrl: uploaded.secureUrl,
+        fillImageScale: 1,
+        fillImageOffsetX: 0,
+        fillImageOffsetY: 0,
+      });
+      setStatusNote("Image clipped inside shape");
+    } catch (err) {
+      setStatusNote(
+        err instanceof Error ? err.message : "Shape image upload failed"
+      );
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
   const reorderLayersById = (fromId: string, toId: string) => {
     if (fromId === toId) return;
     commitDesign((prev) => {
@@ -1017,252 +1289,272 @@ export default function KonvaCanvasEditor({
   );
 
   return (
-    <div className="flex h-[calc(100vh-56px)] flex-col bg-slate-950 text-slate-100">
-      {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setToolMode("select")}
-            className={`inline-flex items-center gap-1 rounded px-2.5 py-1.5 text-xs font-medium ${
-              toolMode === "select"
-                ? "bg-blue-600 text-white"
-                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-            }`}
-          >
-            <MousePointer2 className="h-3.5 w-3.5" />
-            Select
-          </button>
-          <button
-            type="button"
-            onClick={() => setToolMode("pan")}
-            className={`inline-flex items-center gap-1 rounded px-2.5 py-1.5 text-xs font-medium ${
-              toolMode === "pan"
-                ? "bg-blue-600 text-white"
-                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-            }`}
-          >
-            <Hand className="h-3.5 w-3.5" />
-            Pan
-          </button>
+    <div className="flex min-h-[calc(100vh-44px)] lg:h-[calc(100vh-44px)] flex-col bg-slate-950 text-slate-100">
+      {/* Compact Single-Row Scrollable Top Toolbar */}
+      <div className="border-b border-slate-800 bg-slate-900 px-2 py-1.5">
+        <div className="flex items-center justify-between gap-1.5 overflow-x-auto whitespace-nowrap">
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setToolMode("select")}
+              className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium ${
+                toolMode === "select"
+                  ? "bg-blue-600 text-white"
+                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+            >
+              <MousePointer2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Select</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setToolMode("pan")}
+              className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium ${
+                toolMode === "pan"
+                  ? "bg-blue-600 text-white"
+                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+            >
+              <Hand className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Pan</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setShowGuides((g) => !g)}
-            className={`inline-flex items-center gap-1 rounded px-2 py-1.5 text-xs font-medium ${
-              showGuides
-                ? "bg-sky-900/60 text-sky-300 ring-1 ring-sky-700"
-                : "bg-slate-800 text-slate-300"
-            }`}
-            title="Toggle Safe-area & Snap Guides"
-          >
-            <Grid className="h-3.5 w-3.5" />
-            Guides
-          </button>
+            <button
+              type="button"
+              onClick={addTextLayer}
+              className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700"
+            >
+              <Type className="h-3.5 w-3.5 text-sky-400" />
+              + Text
+            </button>
 
-          <div className="mx-1 h-5 w-px bg-slate-700" />
+            <label className="relative inline-flex cursor-pointer items-center gap-1 rounded bg-slate-800 px-2 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700">
+              <ImagePlus className="h-3.5 w-3.5 text-emerald-400" />
+              <span>{uploadingImage ? "..." : "+ Image"}</span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                disabled={uploadingImage}
+                className="sr-only"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) handleImageUpload(f);
+                  e.target.value = "";
+                }}
+              />
+            </label>
 
-          <button
-            type="button"
-            onClick={addTextLayer}
-            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
-          >
-            <Type className="h-3.5 w-3.5 text-sky-400" />
-            + Text
-          </button>
-
-          <label className="relative inline-flex cursor-pointer items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700">
-            <ImagePlus className="h-3.5 w-3.5 text-emerald-400" />
-            <span>{uploadingImage ? "Uploading..." : "+ Image"}</span>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              disabled={uploadingImage}
-              className="sr-only"
+            <select
+              defaultValue=""
               onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) handleImageUpload(f);
-                e.target.value = "";
+                if (e.target.value) {
+                  addShapeLayer(e.target.value as ShapeLayer["shapeKind"]);
+                  e.target.value = "";
+                }
               }}
-            />
-          </label>
-
-          <select
-            defaultValue=""
-            onChange={(e) => {
-              if (e.target.value) {
-                addShapeLayer(e.target.value as ShapeLayer["shapeKind"]);
-                e.target.value = "";
-              }
-            }}
-            className="rounded border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-slate-200"
-            aria-label="Add shape"
-          >
-            <option value="" disabled>
-              + Shape
-            </option>
-            <option value="rect">Rectangle</option>
-            <option value="circle">Circle</option>
-            <option value="triangle">Triangle</option>
-            <option value="star">Star</option>
-            <option value="arrow">Arrow</option>
-            <option value="line">Line</option>
-          </select>
-
-          <select
-            defaultValue=""
-            onChange={(e) => {
-              if (e.target.value) {
-                addBadgeLayer(e.target.value);
-                e.target.value = "";
-              }
-            }}
-            className="rounded border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-slate-200"
-            aria-label="Add badge"
-          >
-            <option value="" disabled>
-              + Badge
-            </option>
-            {BADGE_PRESETS.map((b) => (
-              <option key={b} value={b}>
-                {b}
+              className="rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-xs text-slate-200"
+              aria-label="Add shape or clip-art"
+            >
+              <option value="" disabled>
+                + Shape
               </option>
-            ))}
-          </select>
+              <option value="rect">Rectangle</option>
+              <option value="circle">Circle</option>
+              <option value="pill">Pill / Capsule</option>
+              <option value="triangle">Triangle</option>
+              <option value="diamond">Diamond</option>
+              <option value="hexagon">Hexagon</option>
+              <option value="star">Star</option>
+              <option value="arrow">Arrow</option>
+              <option value="line">Line</option>
+            </select>
 
-          <button
-            type="button"
-            onClick={addQrLayer}
-            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
-          >
-            <QrCode className="h-3.5 w-3.5 text-purple-400" />
-            + QR
-          </button>
-
-          <div className="mx-1 h-5 w-px bg-slate-700" />
-
-          <button
-            type="button"
-            onClick={undo}
-            disabled={!canUndo}
-            className="rounded bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700 disabled:opacity-40"
-            title="Undo (Ctrl+Z)"
-          >
-            <Undo2 className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={redo}
-            disabled={!canRedo}
-            className="rounded bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700 disabled:opacity-40"
-            title="Redo (Ctrl+Y)"
-          >
-            <Redo2 className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={design.ratio}
-            onChange={(e) => handleResizeRatio(e.target.value as DesignRatio)}
-            className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-100"
-            aria-label="Resize canvas aspect ratio"
-          >
-            <option value="1:1">1:1 Square (1080×1080)</option>
-            <option value="4:5">4:5 Portrait (1080×1350)</option>
-            <option value="9:16">9:16 Story (1080×1920)</option>
-            <option value="16:9">16:9 YouTube (1280×720)</option>
-          </select>
-
-          <div className="flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-xs">
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.max(0.2, Number((z - 0.1).toFixed(2))))}
-              className="p-0.5 hover:text-white"
+              onClick={undo}
+              disabled={!canUndo}
+              className="rounded bg-slate-800 p-1 text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+              title="Undo (Ctrl+Z)"
             >
-              <ZoomOut className="h-3.5 w-3.5" />
+              <Undo2 className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
-              onClick={() => fitToScreen()}
-              className="min-w-[44px] text-center font-mono"
+              onClick={redo}
+              disabled={!canRedo}
+              className="rounded bg-slate-800 p-1 text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+              title="Redo (Ctrl+Y)"
             >
-              {Math.round(zoom * 100)}%
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(2, Number((z + 0.1).toFixed(2))))}
-              className="p-0.5 hover:text-white"
-            >
-              <ZoomIn className="h-3.5 w-3.5" />
+              <Redo2 className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          <span className="text-xs text-slate-400">
-            {savingState === "saving"
-              ? "Saving..."
-              : savingState === "saved"
-              ? "Saved"
-              : savingState === "error"
-              ? "Save failed"
-              : ""}
-          </span>
-
-          {onSaveAsNewFlyer && (
+          <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
-              onClick={async () => {
-                await onSaveAsNewFlyer(design);
-                setStatusNote("Saved new Flyer copy to Gallery/Saved list");
+              onClick={() => setShowMoreTools((v) => !v)}
+              className={`rounded px-2 py-1 text-xs font-medium ${
+                showMoreTools
+                  ? "bg-sky-700 text-white"
+                  : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+              }`}
+            >
+              {showMoreTools ? "Tools ▲" : "Tools ▾"}
+            </button>
+
+            <button
+              type="button"
+              disabled={!!exporting}
+              onClick={() => handleExport("png")}
+              className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              PNG
+            </button>
+            <button
+              type="button"
+              disabled={!!exporting}
+              onClick={() => handleExport("jpg")}
+              className="inline-flex items-center gap-1 rounded bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              JPG
+            </button>
+          </div>
+        </div>
+
+        {/* Collapsible Secondary Tools Row */}
+        {showMoreTools && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 border-t border-slate-800 pt-1.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setShowGuides((g) => !g)}
+              className={`inline-flex items-center gap-1 rounded px-2 py-1 ${
+                showGuides
+                  ? "bg-sky-900/60 text-sky-300 ring-1 ring-sky-700"
+                  : "bg-slate-800 text-slate-300"
+              }`}
+            >
+              <Grid className="h-3.5 w-3.5" />
+              Guides
+            </button>
+
+            <select
+              defaultValue=""
+              onChange={(e) => {
+                if (e.target.value) {
+                  addBadgeLayer(e.target.value);
+                  e.target.value = "";
+                }
               }}
-              className="inline-flex items-center gap-1 rounded bg-purple-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-purple-600"
-              title="Save current design as reusable flyer"
+              className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-200"
+              aria-label="Add badge"
+            >
+              <option value="" disabled>
+                + Badge
+              </option>
+              {BADGE_PRESETS.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={addQrLayer}
+              className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700"
+            >
+              <QrCode className="h-3.5 w-3.5 text-purple-400" />
+              + QR
+            </button>
+
+            <select
+              value={design.ratio}
+              onChange={(e) => handleResizeRatio(e.target.value as DesignRatio)}
+              className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-100"
+              aria-label="Resize canvas aspect ratio"
+            >
+              <option value="1:1">1:1 (1080×1080)</option>
+              <option value="4:5">4:5 (1080×1350)</option>
+              <option value="9:16">9:16 (1080×1920)</option>
+              <option value="16:9">16:9 (1280×720)</option>
+              {design.ratio === "custom" && (
+                <option value="custom">
+                  Custom ({design.width}×{design.height})
+                </option>
+              )}
+            </select>
+
+            <div className="flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(0.2, Number((z - 0.1).toFixed(2))))}
+                className="p-0.5 hover:text-white"
+              >
+                <ZoomOut className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => fitToScreen()}
+                className="min-w-[40px] text-center font-mono"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(2, Number((z + 0.1).toFixed(2))))}
+                className="p-0.5 hover:text-white"
+              >
+                <ZoomIn className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {onSaveAsNewFlyer && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await onSaveAsNewFlyer(design);
+                  setStatusNote("Saved new Flyer copy to Saved/Media list");
+                }}
+                className="inline-flex items-center gap-1 rounded bg-purple-700 px-2 py-1 font-medium text-white hover:bg-purple-600"
+              >
+                <Save className="h-3.5 w-3.5" />
+                Save Flyer
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => onSaveVersion(design)}
+              className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700"
             >
               <Save className="h-3.5 w-3.5" />
-              Save Flyer
+              Version
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={() => onSaveVersion(design)}
-            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
-          >
-            <Save className="h-3.5 w-3.5" />
-            Version
-          </button>
+            <button
+              type="button"
+              disabled={!!exporting}
+              onClick={handleCloudExport}
+              className="inline-flex items-center gap-1 rounded bg-indigo-600 px-2 py-1 font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+            >
+              <CloudUpload className="h-3.5 w-3.5" />
+              {exporting === "cloud" ? "..." : "Cloud"}
+            </button>
 
-          <button
-            type="button"
-            disabled={!!exporting}
-            onClick={handleCloudExport}
-            className="inline-flex items-center gap-1 rounded bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
-            title="Save export to Cloudinary & Audit Log"
-          >
-            <CloudUpload className="h-3.5 w-3.5" />
-            {exporting === "cloud" ? "Saving..." : "Cloud"}
-          </button>
-
-          <button
-            type="button"
-            disabled={!!exporting}
-            onClick={() => handleExport("png")}
-            className="inline-flex items-center gap-1 rounded bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-          >
-            <Download className="h-3.5 w-3.5" />
-            PNG
-          </button>
-          <button
-            type="button"
-            disabled={!!exporting}
-            onClick={() => handleExport("jpg")}
-            className="inline-flex items-center gap-1 rounded bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
-          >
-            <Download className="h-3.5 w-3.5" />
-            JPG
-          </button>
-        </div>
+            <span className="text-[11px] text-slate-400">
+              {savingState === "saving"
+                ? "Saving..."
+                : savingState === "saved"
+                ? "Saved"
+                : savingState === "error"
+                ? "Save error"
+                : ""}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Main Workspace: Preview ALWAYS visible on top on mobile, 3-column on desktop */}
@@ -1625,19 +1917,37 @@ export default function KonvaCanvasEditor({
           </div>
         </aside>
 
-        {/* Center: Konva Stage (ALWAYS visible on mobile & desktop!) */}
+        {/* Center: Konva Stage (ALWAYS visible on mobile & desktop, pinch-to-zoom supported!) */}
         <main
           ref={containerRef}
-          className="order-1 lg:order-2 lg:col-span-6 relative flex min-h-[42vh] flex-col items-center justify-center overflow-hidden bg-slate-950 p-3"
+          onTouchMove={(e) => {
+            if (e.touches.length === 2) {
+              const dist = Math.hypot(
+                e.touches[0].clientX - e.touches[1].clientX,
+                e.touches[0].clientY - e.touches[1].clientY
+              );
+              if (pinchDistRef.current !== null) {
+                const delta = dist - pinchDistRef.current;
+                setZoom((z) =>
+                  Math.min(2, Math.max(0.2, Number((z + delta * 0.003).toFixed(2))))
+                );
+              }
+              pinchDistRef.current = dist;
+            }
+          }}
+          onTouchEnd={() => {
+            pinchDistRef.current = null;
+          }}
+          className="order-1 lg:order-2 lg:col-span-6 relative flex min-h-[44vh] flex-col items-center justify-center overflow-auto bg-slate-950 p-2"
         >
-          {/* Floating Quick-Tools Bar when Image or Text is clicked */}
+          {/* Floating Quick-Tools Bar when Image, Shape, or Text is clicked */}
           {selectedLayer && (
-            <div className="mb-2 flex flex-wrap items-center justify-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/95 px-2.5 py-1.5 text-[11px] shadow-lg">
+            <div className="mb-1.5 flex max-w-full items-center gap-1 overflow-x-auto whitespace-nowrap rounded-lg border border-slate-800 bg-slate-900/95 px-2 py-1 text-[11px] shadow-lg">
               {selectedLayer.type === "image" && (
                 <>
-                  <label className="relative inline-flex cursor-pointer items-center gap-1 rounded bg-emerald-600 px-2 py-1 font-medium text-white hover:bg-emerald-500">
+                  <label className="relative inline-flex shrink-0 cursor-pointer items-center gap-1 rounded bg-emerald-600 px-2 py-1 font-medium text-white hover:bg-emerald-500">
                     <Replace className="h-3 w-3" />
-                    <span>Replace Image</span>
+                    <span>Replace</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -1652,6 +1962,15 @@ export default function KonvaCanvasEditor({
                   </label>
                   <button
                     type="button"
+                    onClick={() => setShowCropPanel((v) => !v)}
+                    className={`shrink-0 rounded px-2 py-1 ${
+                      showCropPanel ? "bg-amber-600 text-white" : "bg-slate-800"
+                    }`}
+                  >
+                    Crop
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
                       commitDesign((prev) => ({
                         ...prev,
@@ -1664,22 +1983,29 @@ export default function KonvaCanvasEditor({
                       }));
                       setStatusNote("Set image as canvas background");
                     }}
-                    className="rounded bg-slate-800 px-2 py-1 hover:bg-slate-700"
+                    className="shrink-0 rounded bg-slate-800 px-2 py-1 hover:bg-slate-700"
                   >
-                    Set as BG
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateLayer(selectedLayer.id, {
-                        flipX: !selectedLayer.flipX,
-                      })
-                    }
-                    className="rounded bg-slate-800 px-2 py-1 hover:bg-slate-700"
-                  >
-                    Flip H
+                    Set BG
                   </button>
                 </>
+              )}
+
+              {selectedLayer.type === "shape" && (
+                <label className="relative inline-flex shrink-0 cursor-pointer items-center gap-1 rounded bg-emerald-600 px-2 py-1 font-medium text-white hover:bg-emerald-500">
+                  <ImagePlus className="h-3 w-3" />
+                  <span>Insert Image</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={uploadingImage}
+                    className="sr-only"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleShapeImageUpload(f, selectedLayer.id);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
               )}
 
               {selectedLayer.type === "text" && (
@@ -1868,6 +2194,10 @@ export default function KonvaCanvasEditor({
                         fontSize={layer.fontSize}
                         fontStyle={layer.fontWeight}
                         fill={layer.fill}
+                        stroke={layer.stroke}
+                        strokeWidth={layer.strokeWidth ?? 0}
+                        shadowColor={layer.shadowColor}
+                        shadowBlur={layer.shadowBlur ?? 0}
                         align={layer.align}
                         lineHeight={layer.lineHeight}
                         letterSpacing={layer.letterSpacing}
@@ -1950,6 +2280,8 @@ export default function KonvaCanvasEditor({
                           width={layer.width}
                           height={layer.height}
                           fill={layer.fill}
+                          stroke={layer.stroke}
+                          strokeWidth={layer.strokeWidth ?? 0}
                           cornerRadius={layer.cornerRadius}
                         />
                         <Text
@@ -1968,103 +2300,24 @@ export default function KonvaCanvasEditor({
                   }
 
                   if (layer.type === "shape") {
-                    const common = {
-                      id: layer.id,
-                      x: layer.x,
-                      y: layer.y,
-                      rotation: layer.rotation,
-                      opacity: layer.opacity,
-                      draggable: !layer.locked && toolMode === "select",
-                      fill: layer.fill,
-                      stroke: layer.stroke,
-                      strokeWidth: layer.strokeWidth,
-                      onClick: () => setSelectedId(layer.id),
-                      onTap: () => setSelectedId(layer.id),
-                      onDragMove: (e: Konva.KonvaEventObject<DragEvent>) =>
-                        handleNodeDragMove(e, layer.width, layer.height),
-                      onDragEnd: (e: Konva.KonvaEventObject<DragEvent>) => {
-                        setSnapGuideX(null);
-                        setSnapGuideY(null);
-                        updateLayer(layer.id, {
-                          x: Math.round(e.target.x()),
-                          y: Math.round(e.target.y()),
-                        });
-                      },
-                    };
-
-                    if (layer.shapeKind === "circle") {
-                      return (
-                        <Circle
-                          key={layer.id}
-                          {...common}
-                          radius={Math.min(layer.width, layer.height) / 2}
-                        />
-                      );
-                    }
-                    if (layer.shapeKind === "triangle") {
-                      return (
-                        <RegularPolygon
-                          key={layer.id}
-                          {...common}
-                          sides={3}
-                          radius={Math.min(layer.width, layer.height) / 2}
-                        />
-                      );
-                    }
-                    if (layer.shapeKind === "star") {
-                      return (
-                        <Star
-                          key={layer.id}
-                          {...common}
-                          numPoints={5}
-                          innerRadius={Math.min(layer.width, layer.height) / 4}
-                          outerRadius={Math.min(layer.width, layer.height) / 2}
-                        />
-                      );
-                    }
-                    if (layer.shapeKind === "arrow") {
-                      return (
-                        <Arrow
-                          key={layer.id}
-                          {...common}
-                          points={[0, 0, layer.width, 0]}
-                          pointerLength={18}
-                          pointerWidth={18}
-                        />
-                      );
-                    }
-                    if (layer.shapeKind === "line") {
-                      return (
-                        <Line
-                          key={layer.id}
-                          {...common}
-                          points={[0, 0, layer.width, 0]}
-                          stroke={layer.fill}
-                          strokeWidth={Math.max(4, layer.strokeWidth || 6)}
-                        />
-                      );
-                    }
                     return (
-                      <Rect
+                      <CanvasShapeNode
                         key={layer.id}
-                        {...common}
-                        width={layer.width}
-                        height={layer.height}
-                        cornerRadius={layer.cornerRadius}
-                        onTransformEnd={(e) => {
-                          const node = e.target;
-                          const sx = node.scaleX();
-                          const sy = node.scaleY();
-                          node.scaleX(1);
-                          node.scaleY(1);
+                        layer={layer}
+                        draggable={!layer.locked && toolMode === "select"}
+                        onSelect={() => setSelectedId(layer.id)}
+                        onDragMove={(e) =>
+                          handleNodeDragMove(e, layer.width, layer.height)
+                        }
+                        onDragEnd={(e) => {
+                          setSnapGuideX(null);
+                          setSnapGuideY(null);
                           updateLayer(layer.id, {
-                            x: Math.round(node.x()),
-                            y: Math.round(node.y()),
-                            width: Math.max(16, Math.round(node.width() * sx)),
-                            height: Math.max(16, Math.round(node.height() * sy)),
-                            rotation: Math.round(node.rotation()),
+                            x: Math.round(e.target.x()),
+                            y: Math.round(e.target.y()),
                           });
                         }}
+                        onChange={(patch) => updateLayer(layer.id, patch)}
                       />
                     );
                   }
@@ -2511,28 +2764,52 @@ export default function KonvaCanvasEditor({
                       )}
                     </div>
 
-                    <label className="block space-y-1">
-                      <span className="text-slate-400">Font Family</span>
-                      <select
-                        value={selectedLayer.fontFamily}
-                        onChange={(e) => {
-                          const font = e.target.value;
-                          if (typeof document !== "undefined" && "fonts" in document) {
-                            document.fonts
-                              .load(`700 32px "${font}"`)
-                              .catch(() => undefined);
-                          }
-                          updateLayer(selectedLayer.id, { fontFamily: font });
-                        }}
-                        className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-white"
-                      >
-                        {DEVANAGARI_FONTS.map((f) => (
-                          <option key={f} value={f}>
-                            {f}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <div className="space-y-1.5">
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">Font Family</span>
+                        <select
+                          value={selectedLayer.fontFamily}
+                          onChange={(e) => {
+                            const font = e.target.value;
+                            injectAndLoadGoogleFont(font);
+                            updateLayer(selectedLayer.id, { fontFamily: font });
+                          }}
+                          className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-white"
+                        >
+                          {customFonts.map((f) => (
+                            <option key={f} value={f}>
+                              {f}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className="flex gap-1">
+                        <input
+                          type="text"
+                          placeholder="Add Google Font (e.g. Amita)"
+                          value={newFontInput}
+                          onChange={(e) => setNewFontInput(e.target.value)}
+                          className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const name = newFontInput.trim();
+                            if (!name) return;
+                            injectAndLoadGoogleFont(name);
+                            if (!customFonts.includes(name)) {
+                              setCustomFonts((prev) => [...prev, name]);
+                            }
+                            updateLayer(selectedLayer.id, { fontFamily: name });
+                            setNewFontInput("");
+                            setStatusNote(`Loaded font "${name}"`);
+                          }}
+                          className="rounded bg-sky-700 px-2 py-1 text-[11px] font-medium text-white hover:bg-sky-600"
+                        >
+                          + Font
+                        </button>
+                      </div>
+                    </div>
 
                     <div className="grid grid-cols-3 gap-2">
                       <label className="block space-y-1">
@@ -2613,6 +2890,68 @@ export default function KonvaCanvasEditor({
                         </select>
                       </label>
                     </div>
+
+                    {/* Text Outline & Shadow Effects */}
+                    <div className="grid grid-cols-2 gap-2 border-t border-slate-800 pt-2">
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">Outline Color</span>
+                        <input
+                          type="color"
+                          value={selectedLayer.stroke ?? "#000000"}
+                          onChange={(e) =>
+                            updateLayer(selectedLayer.id, {
+                              stroke: e.target.value,
+                              strokeWidth: selectedLayer.strokeWidth || 2,
+                            })
+                          }
+                          className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">Outline Width</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={12}
+                          value={selectedLayer.strokeWidth ?? 0}
+                          onChange={(e) =>
+                            updateLayer(selectedLayer.id, {
+                              strokeWidth: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">Shadow Color</span>
+                        <input
+                          type="color"
+                          value={selectedLayer.shadowColor ?? "#000000"}
+                          onChange={(e) =>
+                            updateLayer(selectedLayer.id, {
+                              shadowColor: e.target.value,
+                              shadowBlur: selectedLayer.shadowBlur || 8,
+                            })
+                          }
+                          className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">Shadow Blur</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={30}
+                          value={selectedLayer.shadowBlur ?? 0}
+                          onChange={(e) =>
+                            updateLayer(selectedLayer.id, {
+                              shadowBlur: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+                        />
+                      </label>
+                    </div>
                   </>
                 )}
 
@@ -2659,21 +2998,323 @@ export default function KonvaCanvasEditor({
                 )}
 
                 {selectedLayer.type === "shape" && (
-                  <label className="block space-y-1">
-                    <span className="text-slate-400">Fill Color</span>
-                    <input
-                      type="color"
-                      value={selectedLayer.fill}
-                      onChange={(e) =>
-                        updateLayer(selectedLayer.id, { fill: e.target.value })
-                      }
-                      className="h-8 w-full rounded border border-slate-700 bg-slate-800"
-                    />
-                  </label>
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">Fill Color</span>
+                        <input
+                          type="color"
+                          value={selectedLayer.fill}
+                          onChange={(e) =>
+                            updateLayer(selectedLayer.id, { fill: e.target.value })
+                          }
+                          className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">Border Color</span>
+                        <input
+                          type="color"
+                          value={selectedLayer.stroke ?? "#FFFFFF"}
+                          onChange={(e) =>
+                            updateLayer(selectedLayer.id, {
+                              stroke: e.target.value,
+                              strokeWidth: selectedLayer.strokeWidth || 3,
+                            })
+                          }
+                          className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800"
+                        />
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">Border Width</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={24}
+                          value={selectedLayer.strokeWidth}
+                          onChange={(e) =>
+                            updateLayer(selectedLayer.id, {
+                              strokeWidth: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">Corner Radius</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={200}
+                          value={selectedLayer.cornerRadius}
+                          onChange={(e) =>
+                            updateLayer(selectedLayer.id, {
+                              cornerRadius: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="space-y-2 border-t border-slate-800 pt-2">
+                      <label className="relative flex w-full cursor-pointer items-center justify-center gap-1.5 rounded bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-500">
+                        <ImagePlus className="h-3.5 w-3.5" />
+                        <span>
+                          {selectedLayer.fillImageUrl
+                            ? "Change Image in Shape"
+                            : "Insert Image in Shape"}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={uploadingImage}
+                          className="sr-only"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleShapeImageUpload(f, selectedLayer.id);
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+
+                      {selectedLayer.fillImageUrl && (
+                        <>
+                          <label className="block space-y-1">
+                            <span className="text-slate-400">
+                              Image Zoom ({(selectedLayer.fillImageScale ?? 1).toFixed(2)}x)
+                            </span>
+                            <input
+                              type="range"
+                              min={0.5}
+                              max={2.5}
+                              step={0.05}
+                              value={selectedLayer.fillImageScale ?? 1}
+                              onChange={(e) =>
+                                updateLayer(selectedLayer.id, {
+                                  fillImageScale: Number(e.target.value),
+                                })
+                              }
+                              className="w-full"
+                            />
+                          </label>
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="block space-y-1">
+                              <span className="text-slate-400">Offset X</span>
+                              <input
+                                type="range"
+                                min={-200}
+                                max={200}
+                                value={selectedLayer.fillImageOffsetX ?? 0}
+                                onChange={(e) =>
+                                  updateLayer(selectedLayer.id, {
+                                    fillImageOffsetX: Number(e.target.value),
+                                  })
+                                }
+                                className="w-full"
+                              />
+                            </label>
+                            <label className="block space-y-1">
+                              <span className="text-slate-400">Offset Y</span>
+                              <input
+                                type="range"
+                                min={-200}
+                                max={200}
+                                value={selectedLayer.fillImageOffsetY ?? 0}
+                                onChange={(e) =>
+                                  updateLayer(selectedLayer.id, {
+                                    fillImageOffsetY: Number(e.target.value),
+                                  })
+                                }
+                                className="w-full"
+                              />
+                            </label>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateLayer(selectedLayer.id, {
+                                fillImageUrl: undefined,
+                              })
+                            }
+                            className="w-full rounded bg-rose-900/60 px-2 py-1 text-rose-200 hover:bg-rose-800"
+                          >
+                            Remove Shape Image
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
                 )}
 
                 {selectedLayer.type === "image" && (
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
+                    {(showCropPanel || selectedLayer.crop) && (
+                      <div className="space-y-1.5 rounded border border-amber-500/40 bg-amber-950/20 p-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-amber-300">
+                            Crop Image
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateLayer(selectedLayer.id, { crop: undefined })
+                            }
+                            className="text-[10px] text-slate-300 underline"
+                          >
+                            Reset Crop
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="block space-y-0.5">
+                            <span className="text-[10px] text-slate-400">
+                              Left ({Math.round((selectedLayer.crop?.xPct ?? 0) * 100)}%)
+                            </span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={0.6}
+                              step={0.02}
+                              value={selectedLayer.crop?.xPct ?? 0}
+                              onChange={(e) => {
+                                const xPct = Number(e.target.value);
+                                const cur = selectedLayer.crop ?? {
+                                  xPct: 0,
+                                  yPct: 0,
+                                  wPct: 1,
+                                  hPct: 1,
+                                };
+                                updateLayer(selectedLayer.id, {
+                                  crop: {
+                                    ...cur,
+                                    xPct,
+                                    wPct: Math.max(0.2, Math.min(cur.wPct, 1 - xPct)),
+                                  },
+                                });
+                              }}
+                              className="w-full"
+                            />
+                          </label>
+                          <label className="block space-y-0.5">
+                            <span className="text-[10px] text-slate-400">
+                              Top ({Math.round((selectedLayer.crop?.yPct ?? 0) * 100)}%)
+                            </span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={0.6}
+                              step={0.02}
+                              value={selectedLayer.crop?.yPct ?? 0}
+                              onChange={(e) => {
+                                const yPct = Number(e.target.value);
+                                const cur = selectedLayer.crop ?? {
+                                  xPct: 0,
+                                  yPct: 0,
+                                  wPct: 1,
+                                  hPct: 1,
+                                };
+                                updateLayer(selectedLayer.id, {
+                                  crop: {
+                                    ...cur,
+                                    yPct,
+                                    hPct: Math.max(0.2, Math.min(cur.hPct, 1 - yPct)),
+                                  },
+                                });
+                              }}
+                              className="w-full"
+                            />
+                          </label>
+                          <label className="block space-y-0.5">
+                            <span className="text-[10px] text-slate-400">
+                              Width ({Math.round((selectedLayer.crop?.wPct ?? 1) * 100)}%)
+                            </span>
+                            <input
+                              type="range"
+                              min={0.2}
+                              max={1}
+                              step={0.02}
+                              value={selectedLayer.crop?.wPct ?? 1}
+                              onChange={(e) => {
+                                const cur = selectedLayer.crop ?? {
+                                  xPct: 0,
+                                  yPct: 0,
+                                  wPct: 1,
+                                  hPct: 1,
+                                };
+                                updateLayer(selectedLayer.id, {
+                                  crop: {
+                                    ...cur,
+                                    wPct: Math.min(Number(e.target.value), 1 - cur.xPct),
+                                  },
+                                });
+                              }}
+                              className="w-full"
+                            />
+                          </label>
+                          <label className="block space-y-0.5">
+                            <span className="text-[10px] text-slate-400">
+                              Height ({Math.round((selectedLayer.crop?.hPct ?? 1) * 100)}%)
+                            </span>
+                            <input
+                              type="range"
+                              min={0.2}
+                              max={1}
+                              step={0.02}
+                              value={selectedLayer.crop?.hPct ?? 1}
+                              onChange={(e) => {
+                                const cur = selectedLayer.crop ?? {
+                                  xPct: 0,
+                                  yPct: 0,
+                                  wPct: 1,
+                                  hPct: 1,
+                                };
+                                updateLayer(selectedLayer.id, {
+                                  crop: {
+                                    ...cur,
+                                    hPct: Math.min(Number(e.target.value), 1 - cur.yPct),
+                                  },
+                                });
+                              }}
+                              className="w-full"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">Border Color</span>
+                        <input
+                          type="color"
+                          value={selectedLayer.stroke ?? "#FFFFFF"}
+                          onChange={(e) =>
+                            updateLayer(selectedLayer.id, {
+                              stroke: e.target.value,
+                              strokeWidth: selectedLayer.strokeWidth || 4,
+                            })
+                          }
+                          className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">Border Width</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={24}
+                          value={selectedLayer.strokeWidth ?? 0}
+                          onChange={(e) =>
+                            updateLayer(selectedLayer.id, {
+                              strokeWidth: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+                        />
+                      </label>
+                    </div>
                     <label className="block space-y-1">
                       <span className="text-slate-400">
                         Corner Radius ({selectedLayer.cornerRadius}px)
