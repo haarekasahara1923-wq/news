@@ -115,6 +115,7 @@ export function TimelineEditorShell({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const micChunksRef = useRef<Blob[]>([]);
   const pinchDistRef = useRef<number | null>(null);
+  const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const projectRef = useRef<GoonjVideoProject | null>(null);
   const historyRef = useRef<GoonjVideoProject[]>([]);
   const historyIdxRef = useRef<number>(0);
@@ -161,7 +162,11 @@ export function TimelineEditorShell({
         }
         if (cancelled || !record) return;
 
-        const parsed = goonjVideoProjectSchema.parse(record.json);
+        const rawParsed = goonjVideoProjectSchema.parse(record.json);
+        const parsed = {
+          ...rawParsed,
+          tracks: rawParsed.tracks.map((t) => ({ ...t, collapsed: false })),
+        };
         setVideoProjectId(record.id);
         setProject(parsed);
         setHistory([parsed]);
@@ -402,11 +407,24 @@ export function TimelineEditorShell({
       commitProject((prev) =>
         recomputeProjectDuration({
           ...prev,
+          tracks: prev.tracks.map((t) =>
+            t.id === trackId ? { ...t, collapsed: false } : t
+          ),
           clips: [...prev.clips, newClip],
         })
       );
       setSelectedClipId(id);
-      setStatusNote("Added clip to timeline");
+      seekToSec(newClip.startSec);
+      setTimeout(() => {
+        timelineScrollRef.current?.scrollTo({
+          left: Math.max(0, newClip.startSec * pxPerSec - 80),
+          top: isAudio ? 220 : 0,
+          behavior: "smooth",
+        });
+      }, 60);
+      setStatusNote(
+        `Added "${newClip.name}" at ${newClip.startSec.toFixed(1)}s`
+      );
     } catch (err) {
       setStatusNote(err instanceof Error ? err.message : "Upload failed");
     } finally {
@@ -484,9 +502,22 @@ export function TimelineEditorShell({
     };
 
     commitProject((prev) =>
-      recomputeProjectDuration({ ...prev, clips: [...prev.clips, newClip] })
+      recomputeProjectDuration({
+        ...prev,
+        tracks: prev.tracks.map((t) =>
+          t.id === newClip.trackId ? { ...t, collapsed: false } : t
+        ),
+        clips: [...prev.clips, newClip],
+      })
     );
     setSelectedClipId(id);
+    setTimeout(() => {
+      timelineScrollRef.current?.scrollTo({
+        left: Math.max(0, newClip.startSec * pxPerSec - 80),
+        top: kind === "subtitle" || kind === "blur" ? 120 : 40,
+        behavior: "smooth",
+      });
+    }, 60);
     setStatusNote(`Added ${newClip.name} at ${currentSec.toFixed(1)}s`);
   };
 
@@ -624,6 +655,9 @@ export function TimelineEditorShell({
           commitProject((prev) =>
             recomputeProjectDuration({
               ...prev,
+              tracks: prev.tracks.map((t) =>
+                t.id === "track-voice" ? { ...t, collapsed: false } : t
+              ),
               clips: [
                 ...prev.clips,
                 {
@@ -803,6 +837,27 @@ export function TimelineEditorShell({
           >
             <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
             Thumb from Frame
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              commitProject((prev) =>
+                recomputeProjectDuration({
+                  ...prev,
+                  tracks: prev.tracks.map((t) => ({ ...t, collapsed: false })),
+                  clips: [],
+                })
+              );
+              setSelectedClipId(null);
+              seekToSec(0);
+              setStatusNote("Timeline cleared — import your video or photo at 0s");
+            }}
+            className="inline-flex items-center gap-1 rounded bg-rose-900/70 px-2.5 py-1.5 text-rose-100 hover:bg-rose-800"
+            title="Remove all stuck clips and start blank"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Clear Clips
           </button>
 
           <button
@@ -1066,7 +1121,8 @@ export function TimelineEditorShell({
 
       {/* Multi-track Timeline (Touch-first horizontal scroll + pinch zoom) */}
       <div
-        className="relative h-64 overflow-auto bg-slate-950"
+        ref={timelineScrollRef}
+        className="relative h-[340px] overflow-auto bg-slate-950"
         onTouchMove={(e) => {
           if (e.touches.length === 2) {
             const dx = e.touches[0].clientX - e.touches[1].clientX;
@@ -1138,7 +1194,7 @@ export function TimelineEditorShell({
               <div
                 key={track.id}
                 className={`flex border-b border-slate-800/70 ${
-                  track.collapsed ? "h-8" : "h-14"
+                  track.collapsed ? "h-8" : "h-11"
                 }`}
               >
                 {/* Track Header */}
@@ -1227,6 +1283,22 @@ export function TimelineEditorShell({
 
                 {/* Track Clips Lane */}
                 <div className="relative flex-1 bg-slate-950/60">
+                  {track.collapsed && trackClips.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        commitProject((prev) => ({
+                          ...prev,
+                          tracks: prev.tracks.map((t) =>
+                            t.id === track.id ? { ...t, collapsed: false } : t
+                          ),
+                        }))
+                      }
+                      className="px-3 py-1.5 text-[11px] text-sky-400 hover:underline"
+                    >
+                      {trackClips.length} clip(s) hidden — tap to expand
+                    </button>
+                  )}
                   {!track.collapsed &&
                     trackClips.map((clip) => {
                       const isSel = clip.id === selectedClipId;
@@ -1321,6 +1393,27 @@ export function TimelineEditorShell({
                           <span className="truncate px-1">
                             {clip.text || clip.name}
                           </span>
+
+                          {!track.locked && !clip.locked && (
+                            <button
+                              type="button"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                commitProject((prev) =>
+                                  deleteClip(prev, clip.id, true)
+                                );
+                                if (selectedClipId === clip.id) {
+                                  setSelectedClipId(null);
+                                }
+                                setStatusNote(`Removed "${clip.name}"`);
+                              }}
+                              className="mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded bg-black/40 text-white/80 hover:bg-rose-600 hover:text-white"
+                              title={`Delete ${clip.name}`}
+                            >
+                              ×
+                            </button>
+                          )}
 
                           {/* 44px touch-friendly right trim handle */}
                           <div

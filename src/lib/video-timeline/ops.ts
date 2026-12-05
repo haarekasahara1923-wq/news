@@ -6,6 +6,17 @@ export function buildCloudinaryProxyUrl(url: string, proxyWidth = 720): string {
     return url;
   }
   if (url.includes(`/w_${proxyWidth}`)) return url;
+  if (url.includes("/video/upload/")) {
+    const afterUpload = url.split("/video/upload/")[1] ?? "";
+    // Avoid double-transforming URLs that already have Cloudinary transforms
+    if (afterUpload && !afterUpload.startsWith("v") && afterUpload.includes("/")) {
+      return url;
+    }
+    return url.replace(
+      "/video/upload/",
+      `/video/upload/w_${proxyWidth},vc_h264,ac_aac,f_mp4/`
+    );
+  }
   return url.replace("/upload/", `/upload/w_${proxyWidth},q_auto,f_auto/`);
 }
 

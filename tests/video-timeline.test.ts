@@ -116,7 +116,7 @@ describe("video-timeline schema, ops, presets & migration", () => {
         720
       )
     ).toBe(
-      "https://res.cloudinary.com/demo/video/upload/w_720,q_auto,f_auto/v1/clip.mp4"
+      "https://res.cloudinary.com/demo/video/upload/w_720,vc_h264,ac_aac,f_mp4/v1/clip.mp4"
     );
   });
 
