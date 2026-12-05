@@ -109,6 +109,12 @@ export function TimelineEditorShell({
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [micRecording, setMicRecording] = useState(false);
+  const [showOverlayModal, setShowOverlayModal] = useState(false);
+  const [overlayTab, setOverlayTab] = useState<"image" | "video">("image");
+  const [galleryItems, setGalleryItems] = useState<
+    Array<{ id: string; title: string; kind: string; mediaUrl: string }>
+  >([]);
+  const [textFocusTick, setTextFocusTick] = useState(0);
 
   const playerRef = useRef<PlayerRef | null>(null);
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -119,6 +125,17 @@ export function TimelineEditorShell({
   const projectRef = useRef<GoonjVideoProject | null>(null);
   const historyRef = useRef<GoonjVideoProject[]>([]);
   const historyIdxRef = useRef<number>(0);
+
+  useEffect(() => {
+    fetch("/api/admin/gallery")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.items)) {
+          setGalleryItems(d.items);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     projectRef.current = project;
@@ -278,29 +295,68 @@ export function TimelineEditorShell({
     else p.play();
   }, []);
 
-  // Keyboard shortcuts
+  const updateClip = useCallback(
+    (clipId: string, patch: Partial<TimelineClip>) => {
+      commitProject((prev) =>
+        recomputeProjectDuration({
+          ...prev,
+          clips: prev.clips.map((c) => (c.id === clipId ? { ...c, ...patch } : c)),
+        })
+      );
+    },
+    [commitProject]
+  );
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const isInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+      const key = e.key.toLowerCase();
 
-      if (e.code === "Space" || e.key.toLowerCase() === "k") {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        (key === "b" || key === "i" || key === "u") &&
+        selectedClipId
+      ) {
+        const sel = projectRef.current?.clips.find((c) => c.id === selectedClipId);
+        if (sel && (sel.kind === "text" || sel.kind === "badge" || sel.kind === "subtitle")) {
+          e.preventDefault();
+          if (key === "b") {
+            updateClip(sel.id, {
+              fontWeight: Number(sel.fontWeight ?? "700") >= 700 ? "400" : "700",
+            });
+          } else if (key === "i") {
+            updateClip(sel.id, {
+              fontStyle: sel.fontStyle === "italic" ? "normal" : "italic",
+            });
+          } else if (key === "u") {
+            updateClip(sel.id, {
+              textDecoration: sel.textDecoration === "underline" ? "" : "underline",
+            });
+          }
+          return;
+        }
+      }
+
+      if (isInput) return;
+
+      if (e.code === "Space" || key === "k") {
         e.preventDefault();
         togglePlay();
-      } else if (e.key.toLowerCase() === "j") {
+      } else if (key === "j") {
         e.preventDefault();
         seekToSec(currentSec - 1);
-      } else if (e.key.toLowerCase() === "l") {
+      } else if (key === "l") {
         e.preventDefault();
         seekToSec(currentSec + 1);
-      } else if (e.key.toLowerCase() === "s" && selectedClipId) {
+      } else if (key === "s" && selectedClipId) {
         e.preventDefault();
         commitProject((prev) => splitClipAtTime(prev, selectedClipId, currentSec));
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      } else if ((e.ctrlKey || e.metaKey) && key === "z") {
         e.preventDefault();
         if (e.shiftKey) redo();
         else undo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+      } else if ((e.ctrlKey || e.metaKey) && key === "y") {
         e.preventDefault();
         redo();
       } else if (
@@ -320,18 +376,10 @@ export function TimelineEditorShell({
     currentSec,
     selectedClipId,
     commitProject,
+    updateClip,
     undo,
     redo,
   ]);
-
-  const updateClip = (clipId: string, patch: Partial<TimelineClip>) => {
-    commitProject((prev) =>
-      recomputeProjectDuration({
-        ...prev,
-        clips: prev.clips.map((c) => (c.id === clipId ? { ...c, ...patch } : c)),
-      })
-    );
-  };
 
   const handleUploadMedia = async (file: File) => {
     const cur = projectRef.current;
@@ -511,6 +559,12 @@ export function TimelineEditorShell({
       })
     );
     setSelectedClipId(id);
+    if (kind === "text" || kind === "subtitle" || kind === "badge") {
+      setTextFocusTick((t) => t + 1);
+      if (typeof window !== "undefined" && window.innerWidth < 1024) {
+        setMobileSheetOpen(true);
+      }
+    }
     setTimeout(() => {
       timelineScrollRef.current?.scrollTo({
         left: Math.max(0, newClip.startSec * pxPerSec - 80),
@@ -518,7 +572,104 @@ export function TimelineEditorShell({
         behavior: "smooth",
       });
     }, 60);
-    setStatusNote(`Added ${newClip.name} at ${currentSec.toFixed(1)}s`);
+    setStatusNote(`Added ${newClip.name} at ${currentSec.toFixed(1)}s — type text in Inspector`);
+  };
+
+  const addOverlayClip = (
+    kind: "image" | "video",
+    sourceUrl: string,
+    name: string
+  ) => {
+    const cur = projectRef.current;
+    if (!cur) return;
+    const dims = getVideoDimensions(cur.meta.ratio);
+    const id = `overlay-${Date.now().toString(36)}`;
+    const boxW = Math.round(dims.width * 0.45);
+    const boxH = Math.round(dims.height * 0.35);
+
+    const newClip: TimelineClip = {
+      id,
+      trackId: "track-overlay",
+      kind,
+      name: name.slice(0, 24),
+      startSec: Number(currentSec.toFixed(2)),
+      durationSec: 5,
+      sourceUrl,
+      proxyUrl: buildCloudinaryProxyUrl(sourceUrl, proxyWidth),
+      cloudinaryPublicId: "",
+      trimInSec: 0,
+      trimOutSec: 0,
+      speed: 1,
+      volume: kind === "video" ? 0.5 : 1,
+      fadeInSec: 0.2,
+      fadeOutSec: 0.2,
+      autoDucking: false,
+      fitMode: "fit",
+      focalPoint: { x: 0.5, y: 0.5 },
+      transform: {
+        x: Math.round((dims.width - boxW) / 2),
+        y: Math.round((dims.height - boxH) / 2),
+        width: boxW,
+        height: boxH,
+        scale: 1,
+        rotation: 0,
+        opacity: 1,
+      },
+      keyframes: [],
+      transitionIn: "fade",
+      transitionOut: "none",
+      text: "",
+      fontFamily: "Noto Sans Devanagari",
+      fontSize: 36,
+      fill: "#FFFFFF",
+      bgColor: "",
+      align: "left",
+      textAnimation: "fade",
+      mediaLabel: "none",
+      blurRadius: 18,
+      locked: false,
+      hidden: false,
+    };
+
+    commitProject((prev) =>
+      recomputeProjectDuration({
+        ...prev,
+        tracks: prev.tracks.map((t) =>
+          t.id === "track-overlay" ? { ...t, collapsed: false } : t
+        ),
+        clips: [...prev.clips, newClip],
+      })
+    );
+    setSelectedClipId(id);
+    setOverlayEditMode(true);
+    setShowOverlayModal(false);
+    setStatusNote(`Added Overlay "${newClip.name}" — drag/resize on preview`);
+  };
+
+  const handleOverlayFileUpload = async (file: File) => {
+    setUploading(true);
+    setUploadProgress(0);
+    setStatusNote(`Uploading overlay ${file.name}...`);
+    try {
+      const res = await uploadFileToCloudinary({
+        file,
+        onProgress: (pct) => {
+          setUploadProgress(pct);
+          setStatusNote(`Uploading overlay ${file.name}... ${pct}%`);
+        },
+      });
+      addOverlayClip(
+        res.kind === "video" ? "video" : "image",
+        res.secureUrl,
+        file.name
+      );
+    } catch (err) {
+      setStatusNote(
+        err instanceof Error ? err.message : "Overlay upload failed"
+      );
+    } finally {
+      setUploading(false);
+    }
   };
 
   const handleSplitAtPlayhead = useCallback(() => {
@@ -733,7 +884,10 @@ export function TimelineEditorShell({
 
   const activeOverlayClips = project.clips.filter(
     (c) =>
-      (c.kind === "text" || c.kind === "badge" || c.kind === "blur") &&
+      (c.kind === "text" ||
+        c.kind === "badge" ||
+        c.kind === "blur" ||
+        c.trackId === "track-overlay") &&
       !c.hidden &&
       currentSec >= c.startSec &&
       currentSec <= c.startSec + c.durationSec
@@ -965,6 +1119,7 @@ export function TimelineEditorShell({
           <ClipInspector
             clip={selectedClip}
             currentSec={currentSec}
+            textFocusTick={textFocusTick}
             onUpdate={(patch) =>
               selectedClip && updateClip(selectedClip.id, patch)
             }
@@ -1040,6 +1195,17 @@ export function TimelineEditorShell({
               <Mic className="h-3.5 w-3.5" />
             )}
             {micRecording ? "Stop Mic" : "Record Mic"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOverlayTab("image");
+              setShowOverlayModal(true);
+            }}
+            className="inline-flex h-9 items-center gap-1 rounded bg-indigo-600 px-2.5 font-medium text-white hover:bg-indigo-500"
+          >
+            <ImageIcon className="h-3.5 w-3.5" />
+            + Overlay
           </button>
           <button
             type="button"
@@ -1282,7 +1448,18 @@ export function TimelineEditorShell({
                 </div>
 
                 {/* Track Clips Lane */}
-                <div className="relative flex-1 bg-slate-950/60">
+                <div
+                  onClick={(e) => {
+                    if (
+                      track.id === "track-overlay" &&
+                      e.target === e.currentTarget
+                    ) {
+                      setOverlayTab("image");
+                      setShowOverlayModal(true);
+                    }
+                  }}
+                  className="relative flex-1 bg-slate-950/60"
+                >
                   {track.collapsed && trackClips.length > 0 && (
                     <button
                       type="button"
@@ -1473,6 +1650,7 @@ export function TimelineEditorShell({
             <ClipInspector
               clip={selectedClip}
               currentSec={currentSec}
+              textFocusTick={textFocusTick}
               onUpdate={(patch) =>
                 selectedClip && updateClip(selectedClip.id, patch)
               }
@@ -1498,6 +1676,111 @@ export function TimelineEditorShell({
           </div>
         </div>
       )}
+      {/* Overlay Gallery Picker Modal */}
+      {showOverlayModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-lg space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-4 text-xs text-slate-100 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold">
+                Add Overlay (Image / Video PiP)
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowOverlayModal(false)}
+                className="rounded bg-slate-800 px-2 py-1 hover:bg-slate-700"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setOverlayTab("image")}
+                className={`rounded py-2 font-semibold ${
+                  overlayTab === "image"
+                    ? "bg-blue-600 text-white"
+                    : "bg-slate-800 text-slate-300"
+                }`}
+              >
+                Image Overlay
+              </button>
+              <button
+                type="button"
+                onClick={() => setOverlayTab("video")}
+                className={`rounded py-2 font-semibold ${
+                  overlayTab === "video"
+                    ? "bg-blue-600 text-white"
+                    : "bg-slate-800 text-slate-300"
+                }`}
+              >
+                Video Overlay (PiP)
+              </button>
+            </div>
+
+            <label className="relative flex w-full cursor-pointer items-center justify-center gap-2 rounded bg-emerald-600 py-2.5 font-semibold text-white hover:bg-emerald-500">
+              <Plus className="h-4 w-4" />
+              <span>
+                {uploading
+                  ? `Uploading ${uploadProgress}%...`
+                  : overlayTab === "image"
+                  ? "Select Image from Device Gallery"
+                  : "Select Video from Device Gallery"}
+              </span>
+              <input
+                type="file"
+                accept={overlayTab === "image" ? "image/*" : "video/*"}
+                disabled={uploading}
+                className="sr-only"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) handleOverlayFileUpload(f);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              From Media Gallery ({overlayTab === "image" ? "Images" : "Videos"})
+            </p>
+            <div className="grid max-h-60 grid-cols-3 gap-2 overflow-y-auto">
+              {galleryItems
+                .filter((g) => g.kind === overlayTab)
+                .map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() =>
+                      addOverlayClip(overlayTab, item.mediaUrl, item.title)
+                    }
+                    className="group overflow-hidden rounded border border-slate-700 bg-slate-800 text-left hover:border-blue-500"
+                  >
+                    {overlayTab === "image" ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={item.mediaUrl}
+                        alt={item.title}
+                        className="h-20 w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-20 items-center justify-center bg-slate-950 text-sky-400">
+                        <Film className="h-6 w-6" />
+                      </div>
+                    )}
+                    <div className="truncate p-1 text-[10px] text-slate-300">
+                      {item.title}
+                    </div>
+                  </button>
+                ))}
+              {galleryItems.filter((g) => g.kind === overlayTab).length === 0 && (
+                <p className="col-span-3 py-6 text-center text-slate-400">
+                  No gallery {overlayTab}s found. Select from device gallery above.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1509,6 +1792,7 @@ function ClipInspector({
   onSplit,
   onDuplicate,
   onDelete,
+  textFocusTick,
 }: {
   clip: TimelineClip | null;
   currentSec: number;
@@ -1516,7 +1800,16 @@ function ClipInspector({
   onSplit: () => void;
   onDuplicate: () => void;
   onDelete: (ripple: boolean) => void;
+  textFocusTick?: number;
 }) {
+  const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (textFocusTick && textAreaRef.current) {
+      textAreaRef.current.focus();
+      textAreaRef.current.select();
+    }
+  }, [textFocusTick]);
   if (!clip) {
     return (
       <div className="flex h-full items-center justify-center p-4 text-center text-xs text-slate-400">
@@ -1616,14 +1909,143 @@ function ClipInspector({
         clip.kind === "subtitle") && (
         <>
           <label className="block space-y-1">
-            <span className="text-slate-400">Text (Hindi / English)</span>
+            <span className="text-slate-400">
+              {clip.kind === "subtitle"
+                ? "Subtitle Text (Hindi / English)"
+                : "Text (Hindi / English)"}
+            </span>
             <textarea
+              ref={textAreaRef}
               rows={3}
               value={clip.text}
+              placeholder={
+                clip.kind === "subtitle"
+                  ? "Type subtitle here..."
+                  : "Type text here..."
+              }
               onChange={(e) => onUpdate({ text: e.target.value })}
-              className="w-full rounded border border-slate-700 bg-slate-800 p-2 text-white"
+              className="w-full rounded border border-slate-700 bg-slate-800 p-2 text-white focus:border-cyan-500 focus:outline-none"
             />
           </label>
+          <div className="space-y-1.5">
+            <span className="text-slate-400">Style &amp; Shortcuts (Ctrl+B/I/U)</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdate({
+                    fontWeight: clip.fontWeight === "800" ? "400" : "800",
+                  })
+                }
+                title="Bold (Ctrl+B)"
+                className={`rounded border px-2.5 py-1 text-xs font-bold ${
+                  clip.fontWeight === "800" || clip.fontWeight === "700"
+                    ? "border-cyan-500 bg-cyan-600/30 text-cyan-200"
+                    : "border-slate-700 bg-slate-800 text-slate-300"
+                }`}
+              >
+                B
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdate({
+                    fontStyle:
+                      clip.fontStyle === "italic" ? "normal" : "italic",
+                  })
+                }
+                title="Italic (Ctrl+I)"
+                className={`rounded border px-2.5 py-1 text-xs italic ${
+                  clip.fontStyle === "italic"
+                    ? "border-cyan-500 bg-cyan-600/30 text-cyan-200"
+                    : "border-slate-700 bg-slate-800 text-slate-300"
+                }`}
+              >
+                I
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdate({
+                    textDecoration:
+                      clip.textDecoration === "underline" ? "" : "underline",
+                  })
+                }
+                title="Underline (Ctrl+U)"
+                className={`rounded border px-2.5 py-1 text-xs underline ${
+                  clip.textDecoration === "underline"
+                    ? "border-cyan-500 bg-cyan-600/30 text-cyan-200"
+                    : "border-slate-700 bg-slate-800 text-slate-300"
+                }`}
+              >
+                U
+              </button>
+              <select
+                value={clip.align ?? "center"}
+                onChange={(e) =>
+                  onUpdate({
+                    align: e.target.value as "left" | "center" | "right",
+                  })
+                }
+                className="ml-auto rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-white"
+              >
+                <option value="left">Left</option>
+                <option value="center">Center</option>
+                <option value="right">Right</option>
+              </select>
+            </div>
+          </div>
+          <label className="block space-y-1">
+            <span className="text-slate-400">Font Family</span>
+            <select
+              value={clip.fontFamily || "Noto Sans Devanagari"}
+              onChange={(e) => onUpdate({ fontFamily: e.target.value })}
+              className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1.5 text-white"
+            >
+              <option value="Noto Sans Devanagari">Noto Sans Devanagari</option>
+              <option value="Mukta">Mukta</option>
+              <option value="Hind">Hind</option>
+              <option value="Rozha One">Rozha One</option>
+              <option value="Kalam">Kalam</option>
+              <option value="Poppins">Poppins</option>
+              <option value="Inter">Inter</option>
+            </select>
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block space-y-1">
+              <span className="text-slate-400">Text Color</span>
+              <input
+                type="color"
+                value={clip.fill || "#ffffff"}
+                onChange={(e) => onUpdate({ fill: e.target.value })}
+                className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800 p-0.5"
+              />
+            </label>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">BG Color</span>
+                {clip.bgColor && (
+                  <button
+                    type="button"
+                    onClick={() => onUpdate({ bgColor: "" })}
+                    className="text-[10px] text-slate-400 hover:text-white"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <input
+                type="color"
+                value={
+                  clip.bgColor && clip.bgColor.startsWith("#")
+                    ? clip.bgColor
+                    : "#000000"
+                }
+                onChange={(e) => onUpdate({ bgColor: e.target.value })}
+                className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800 p-0.5"
+              />
+            </div>
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <label className="block space-y-1">
               <span className="text-slate-400">Font Size</span>
@@ -1656,6 +2078,80 @@ function ClipInspector({
             </label>
           </div>
         </>
+      )}
+
+      {clip.kind !== "audio" && (
+        <div className="space-y-1.5 border-t border-slate-800 pt-2">
+          <span className="text-slate-400">Position &amp; Size (px)</span>
+          <div className="grid grid-cols-4 gap-1.5">
+            <label className="block space-y-0.5">
+              <span className="text-[10px] text-slate-500">X</span>
+              <input
+                type="number"
+                value={Math.round(clip.transform.x)}
+                onChange={(e) =>
+                  onUpdate({
+                    transform: {
+                      ...clip.transform,
+                      x: Number(e.target.value) || 0,
+                    },
+                  })
+                }
+                className="w-full rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-white"
+              />
+            </label>
+            <label className="block space-y-0.5">
+              <span className="text-[10px] text-slate-500">Y</span>
+              <input
+                type="number"
+                value={Math.round(clip.transform.y)}
+                onChange={(e) =>
+                  onUpdate({
+                    transform: {
+                      ...clip.transform,
+                      y: Number(e.target.value) || 0,
+                    },
+                  })
+                }
+                className="w-full rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-white"
+              />
+            </label>
+            <label className="block space-y-0.5">
+              <span className="text-[10px] text-slate-500">W</span>
+              <input
+                type="number"
+                min={20}
+                value={Math.round(clip.transform.width)}
+                onChange={(e) =>
+                  onUpdate({
+                    transform: {
+                      ...clip.transform,
+                      width: Math.max(20, Number(e.target.value) || 20),
+                    },
+                  })
+                }
+                className="w-full rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-white"
+              />
+            </label>
+            <label className="block space-y-0.5">
+              <span className="text-[10px] text-slate-500">H</span>
+              <input
+                type="number"
+                min={20}
+                value={Math.round(clip.transform.height)}
+                onChange={(e) =>
+                  onUpdate({
+                    transform: {
+                      ...clip.transform,
+                      height: Math.max(20, Number(e.target.value) || 20),
+                    },
+                  })
+                }
+                className="w-full rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-white"
+              />
+            </label>
+          </div>
+        </div>
       )}
 
       {(clip.kind === "video" || clip.kind === "audio") && (

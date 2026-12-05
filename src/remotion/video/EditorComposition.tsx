@@ -225,7 +225,13 @@ const ClipVisual: React.FC<{
           text={displayedText}
           baseFontSize={clip.fontSize}
           color={clip.fill}
+          fontWeight={clip.fontWeight ? Number(clip.fontWeight) : 700}
           maxLines={4}
+          style={{
+            fontFamily: `"${clip.fontFamily || "Noto Sans Devanagari"}", "Noto Sans Devanagari", sans-serif`,
+            fontStyle: clip.fontStyle === "italic" ? "italic" : "normal",
+            textDecoration: clip.textDecoration === "underline" ? "underline" : "none",
+          }}
         />
       </div>
     );
@@ -267,7 +273,12 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
   });
 
   const mediaClips = visibleClips.filter(
-    (c) => c.kind === "video" || c.kind === "image"
+    (c) =>
+      (c.kind === "video" || c.kind === "image") && c.trackId !== "track-overlay"
+  );
+  const pipOverlayMediaClips = visibleClips.filter(
+    (c) =>
+      (c.kind === "video" || c.kind === "image") && c.trackId === "track-overlay"
   );
   const overlayClips = visibleClips.filter(
     (c) => c.kind === "badge" || c.kind === "text" || c.kind === "shape"
@@ -337,6 +348,17 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
           </Sequence>
         ))}
 
+        {/* Overlay / PiP Image & Video Clips */}
+        {pipOverlayMediaClips.map((clip) => (
+          <Sequence
+            key={clip.id}
+            from={Math.round(clip.startSec * fps)}
+            durationInFrames={Math.max(1, Math.round(clip.durationSec * fps))}
+          >
+            <ClipVisual clip={clip} useProxyMedia={useProxyMedia} />
+          </Sequence>
+        ))}
+
         {/* Blur Boxes */}
         {blurClips.map((clip) => (
           <Sequence
@@ -367,17 +389,24 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
               left: 48,
               right: 48,
               bottom: 112,
-              backgroundColor: "rgba(9, 13, 22, 0.85)",
+              backgroundColor: activeSub.bgColor || "rgba(9, 13, 22, 0.85)",
               borderRadius: 10,
               padding: "10px 18px",
-              textAlign: "center",
+              textAlign: activeSub.align || "center",
             }}
           >
             <MatraSafeText
               text={activeSub.text}
-              baseFontSize={32}
-              color="#FFFFFF"
+              baseFontSize={activeSub.fontSize || 32}
+              color={activeSub.fill || "#FFFFFF"}
+              fontWeight={activeSub.fontWeight ? Number(activeSub.fontWeight) : 700}
               maxLines={2}
+              style={{
+                fontFamily: `"${activeSub.fontFamily || "Noto Sans Devanagari"}", "Noto Sans Devanagari", sans-serif`,
+                fontStyle: activeSub.fontStyle === "italic" ? "italic" : "normal",
+                textDecoration:
+                  activeSub.textDecoration === "underline" ? "underline" : "none",
+              }}
             />
           </div>
         )}
