@@ -32,9 +32,11 @@ import {
   Eye,
   EyeOff,
   Grid,
+  GripVertical,
   Hand,
   Image as ImageIcon,
   ImagePlus,
+  Languages,
   Layers,
   LayoutTemplate,
   Lock,
@@ -42,6 +44,7 @@ import {
   Palette,
   QrCode,
   Redo2,
+  Replace,
   Save,
   Trash2,
   Type,
@@ -251,6 +254,32 @@ function CanvasQrNode({
   );
 }
 
+function CanvasBackgroundImage({
+  src,
+  width,
+  height,
+  opacity,
+}: {
+  src: string;
+  width: number;
+  height: number;
+  opacity: number;
+}) {
+  const img = useCorsImage(src);
+  if (!img) return null;
+  return (
+    <KonvaImage
+      image={img}
+      x={0}
+      y={0}
+      width={width}
+      height={height}
+      opacity={opacity}
+      listening={false}
+    />
+  );
+}
+
 interface BrandKitData {
   channelName?: string;
   tagline?: string;
@@ -271,11 +300,21 @@ interface GalleryItemData {
   mediaUrl: string;
 }
 
+export interface SavedDesignSummary {
+  id: string;
+  type: string;
+  ratio: string;
+  updatedAt: string;
+}
+
 export interface KonvaCanvasEditorProps {
   designId: string;
   initialDesign: GoonjDesign;
   newsBindings?: Record<string, string | undefined>;
   savingState: "idle" | "saving" | "saved" | "error";
+  savedDesigns?: SavedDesignSummary[];
+  onSelectSavedDesign?: (id: string) => void;
+  onSaveAsNewFlyer?: (design: GoonjDesign) => Promise<void>;
   onAutosave: (design: GoonjDesign) => void;
   onSaveVersion: (design: GoonjDesign) => Promise<void>;
 }
@@ -285,6 +324,9 @@ export default function KonvaCanvasEditor({
   initialDesign,
   newsBindings = {},
   savingState,
+  savedDesigns = [],
+  onSelectSavedDesign,
+  onSaveAsNewFlyer,
   onAutosave,
   onSaveVersion,
 }: KonvaCanvasEditorProps) {
@@ -298,9 +340,10 @@ export default function KonvaCanvasEditor({
   const [leftTab, setLeftTab] = useState<
     "layers" | "templates" | "brand" | "gallery"
   >("layers");
-  const [mobilePane, setMobilePane] = useState<"canvas" | "panel" | "inspector">(
-    "canvas"
-  );
+  const [mobileSubTab, setMobileSubTab] = useState<
+    "inspector" | "layers" | "templates" | "brand" | "gallery"
+  >("inspector");
+  const [dragLayerId, setDragLayerId] = useState<string | null>(null);
   const [showGuides, setShowGuides] = useState<boolean>(true);
   const [snapGuideX, setSnapGuideX] = useState<number | null>(null);
   const [snapGuideY, setSnapGuideY] = useState<number | null>(null);
@@ -720,6 +763,60 @@ export default function KonvaCanvasEditor({
     }
   };
 
+  const handleReplaceImage = async (file: File, targetLayerId: string) => {
+    setUploadingImage(true);
+    setStatusNote("Replacing image...");
+    try {
+      const uploaded = await uploadFileToCloudinary({ file });
+      updateLayer(targetLayerId, {
+        src: uploaded.secureUrl,
+        name: file.name.slice(0, 24),
+      });
+      setStatusNote("Image replaced");
+    } catch (err) {
+      setStatusNote(err instanceof Error ? err.message : "Image replace failed");
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleBackgroundImageUpload = async (file: File) => {
+    setUploadingImage(true);
+    setStatusNote("Uploading background image...");
+    try {
+      const uploaded = await uploadFileToCloudinary({ file });
+      commitDesign((prev) => ({
+        ...prev,
+        background: {
+          ...prev.background,
+          type: "image",
+          imageUrl: uploaded.secureUrl,
+          imageOpacity: prev.background.imageOpacity ?? 1,
+        },
+      }));
+      setStatusNote("Background image applied");
+    } catch (err) {
+      setStatusNote(
+        err instanceof Error ? err.message : "Background upload failed"
+      );
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const reorderLayersById = (fromId: string, toId: string) => {
+    if (fromId === toId) return;
+    commitDesign((prev) => {
+      const fromIdx = prev.layers.findIndex((l) => l.id === fromId);
+      const toIdx = prev.layers.findIndex((l) => l.id === toId);
+      if (fromIdx === -1 || toIdx === -1) return prev;
+      const copy = [...prev.layers];
+      const [moved] = copy.splice(fromIdx, 1);
+      copy.splice(toIdx, 0, moved);
+      return { ...prev, layers: copy };
+    });
+  };
+
   const applyPreset = (presetId: string) => {
     const raw = buildDesignFromPreset(presetId, design.ratio);
     const bound = bindDesignPlaceholders(raw, {
@@ -851,20 +948,29 @@ export default function KonvaCanvasEditor({
     }
   };
 
-  const handleAiRewrite = async (layer: TextLayer) => {
-    if (!layer.text.trim() || layer.text.trim().length < 5) {
-      setStatusNote("Enter at least 5 characters for AI rewrite");
+  const handleAiText = async (
+    layer: TextLayer,
+    mode: "rewrite" | "translate" = "rewrite",
+    language: "hi" | "en" = "hi"
+  ) => {
+    if (!layer.text.trim() || layer.text.trim().length < 3) {
+      setStatusNote("Enter at least 3 characters first");
       return;
     }
     setAiLoading(true);
+    setStatusNote(
+      mode === "translate"
+        ? `Translating to ${language === "en" ? "English" : "Hindi"}...`
+        : "Rewriting with AI..."
+    );
     try {
       const res = await fetch("/api/ai/alter", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          mode: "rewrite",
+          mode,
           text: layer.text,
-          language: "hi",
+          language,
           tone: "serious",
         }),
       });
@@ -874,15 +980,24 @@ export default function KonvaCanvasEditor({
         alteredText?: string;
       };
       if (!res.ok) {
-        setStatusNote(data.error || "AI rewrite failed");
+        setStatusNote(data.error || "AI request failed");
         return;
       }
+      const resultText =
+        mode === "translate"
+          ? data.alteredText || data.headline || layer.text
+          : data.headline || data.alteredText || layer.text;
       setAiSuggestion({
         layerId: layer.id,
-        text: data.headline || data.alteredText || layer.text,
+        text: resultText,
       });
+      setStatusNote(
+        mode === "translate"
+          ? "Translation ready — tap Accept below"
+          : "AI suggestion ready"
+      );
     } catch {
-      setStatusNote("AI rewrite failed");
+      setStatusNote("AI request failed");
     } finally {
       setAiLoading(false);
     }
@@ -956,26 +1071,22 @@ export default function KonvaCanvasEditor({
             + Text
           </button>
 
-          <button
-            type="button"
-            disabled={uploadingImage}
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
-          >
+          <label className="relative inline-flex cursor-pointer items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700">
             <ImagePlus className="h-3.5 w-3.5 text-emerald-400" />
-            {uploadingImage ? "Uploading..." : "+ Image"}
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) handleImageUpload(f);
-              e.target.value = "";
-            }}
-          />
+            <span>{uploadingImage ? "Uploading..." : "+ Image"}</span>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              disabled={uploadingImage}
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handleImageUpload(f);
+                e.target.value = "";
+              }}
+            />
+          </label>
 
           <select
             defaultValue=""
@@ -1098,6 +1209,21 @@ export default function KonvaCanvasEditor({
               : ""}
           </span>
 
+          {onSaveAsNewFlyer && (
+            <button
+              type="button"
+              onClick={async () => {
+                await onSaveAsNewFlyer(design);
+                setStatusNote("Saved new Flyer copy to Gallery/Saved list");
+              }}
+              className="inline-flex items-center gap-1 rounded bg-purple-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-purple-600"
+              title="Save current design as reusable flyer"
+            >
+              <Save className="h-3.5 w-3.5" />
+              Save Flyer
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => onSaveVersion(design)}
@@ -1139,20 +1265,20 @@ export default function KonvaCanvasEditor({
         </div>
       </div>
 
-      {/* Main Workspace */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
-        {/* Left Panel: Layers / Templates / Brand Kit / Gallery */}
+      {/* Main Workspace: Preview ALWAYS visible on top on mobile, 3-column on desktop */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12 lg:overflow-hidden">
+        {/* Left Panel (Desktop) / Tabbed below preview (Mobile) */}
         <aside
           className={`${
-            mobilePane === "panel" ? "flex" : "hidden"
-          } lg:col-span-3 lg:flex min-h-0 flex-col border-r border-slate-800 bg-slate-900/70`}
+            mobileSubTab !== "inspector" ? "flex" : "hidden"
+          } order-3 lg:order-1 lg:col-span-3 lg:flex min-h-0 flex-col border-r border-slate-800 bg-slate-900/70`}
         >
-          <div className="grid grid-cols-4 border-b border-slate-800 text-[11px] font-medium">
+          <div className="hidden lg:grid grid-cols-4 border-b border-slate-800 text-[11px] font-medium">
             {[
               { id: "layers", label: "Layers", icon: Layers },
               { id: "templates", label: "Presets", icon: LayoutTemplate },
               { id: "brand", label: "Brand", icon: Palette },
-              { id: "gallery", label: "Gallery", icon: ImageIcon },
+              { id: "gallery", label: "Saved / Media", icon: ImageIcon },
             ].map((tab) => {
               const Icon = tab.icon;
               return (
@@ -1178,11 +1304,23 @@ export default function KonvaCanvasEditor({
           <div className="flex-1 overflow-y-auto p-2">
             {leftTab === "layers" && (
               <div className="space-y-1">
+                <p className="px-1 pb-1 text-[10px] text-slate-400">
+                  Drag handle or use arrows to reorder layers
+                </p>
                 {[...design.layers].reverse().map((layer) => {
                   const active = layer.id === selectedId;
                   return (
                     <div
                       key={layer.id}
+                      draggable
+                      onDragStart={() => setDragLayerId(layer.id)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => {
+                        if (dragLayerId) {
+                          reorderLayersById(dragLayerId, layer.id);
+                          setDragLayerId(null);
+                        }
+                      }}
                       onClick={() => setSelectedId(layer.id)}
                       className={`flex cursor-pointer items-center justify-between gap-1 rounded px-2 py-1.5 text-xs ${
                         active
@@ -1190,8 +1328,33 @@ export default function KonvaCanvasEditor({
                           : "bg-slate-800/60 text-slate-300 hover:bg-slate-800"
                       }`}
                     >
-                      <span className="truncate font-medium">{layer.name}</span>
-                      <div className="flex items-center gap-1">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <GripVertical className="h-3.5 w-3.5 shrink-0 cursor-grab text-slate-500" />
+                        <span className="truncate font-medium">{layer.name}</span>
+                      </div>
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            moveLayerOrder(layer.id, "up");
+                          }}
+                          className="p-0.5 text-slate-400 hover:text-white"
+                          title="Bring Forward"
+                        >
+                          <ArrowUp className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            moveLayerOrder(layer.id, "down");
+                          }}
+                          className="p-0.5 text-slate-400 hover:text-white"
+                          title="Send Backward"
+                        >
+                          <ArrowDown className="h-3 w-3" />
+                        </button>
                         <button
                           type="button"
                           onClick={(e) => {
@@ -1388,14 +1551,52 @@ export default function KonvaCanvasEditor({
             )}
 
             {leftTab === "gallery" && (
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-full rounded bg-emerald-600 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-500"
-                >
-                  + Upload from Device
-                </button>
+              <div className="space-y-3">
+                <label className="relative flex w-full cursor-pointer items-center justify-center rounded bg-emerald-600 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-500">
+                  <span>+ Upload Image from Device</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={uploadingImage}
+                    className="sr-only"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleImageUpload(f);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+
+                {savedDesigns.length > 0 && onSelectSavedDesign && (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Saved Flyers &amp; Drafts ({savedDesigns.length})
+                    </p>
+                    <div className="space-y-1">
+                      {savedDesigns.map((sd, idx) => (
+                        <button
+                          key={sd.id}
+                          type="button"
+                          onClick={() => onSelectSavedDesign(sd.id)}
+                          className={`flex w-full items-center justify-between rounded border px-2 py-1.5 text-left text-xs ${
+                            sd.id === designId
+                              ? "border-blue-500 bg-blue-950/40 text-white"
+                              : "border-slate-700 bg-slate-800/70 text-slate-300 hover:border-slate-500"
+                          }`}
+                        >
+                          <span>
+                            #{savedDesigns.length - idx} • {sd.type.toUpperCase()} ({sd.ratio})
+                          </span>
+                          <span className="text-[10px] text-sky-400">Load</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Media Gallery
+                </p>
                 <div className="grid grid-cols-2 gap-1.5">
                   {galleryItems.map((item) => (
                     <button
@@ -1424,13 +1625,143 @@ export default function KonvaCanvasEditor({
           </div>
         </aside>
 
-        {/* Center: Konva Stage */}
+        {/* Center: Konva Stage (ALWAYS visible on mobile & desktop!) */}
         <main
           ref={containerRef}
-          className={`${
-            mobilePane === "canvas" ? "flex" : "hidden"
-          } lg:col-span-6 lg:flex relative items-center justify-center overflow-hidden bg-slate-950 p-4`}
+          className="order-1 lg:order-2 lg:col-span-6 relative flex min-h-[42vh] flex-col items-center justify-center overflow-hidden bg-slate-950 p-3"
         >
+          {/* Floating Quick-Tools Bar when Image or Text is clicked */}
+          {selectedLayer && (
+            <div className="mb-2 flex flex-wrap items-center justify-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/95 px-2.5 py-1.5 text-[11px] shadow-lg">
+              {selectedLayer.type === "image" && (
+                <>
+                  <label className="relative inline-flex cursor-pointer items-center gap-1 rounded bg-emerald-600 px-2 py-1 font-medium text-white hover:bg-emerald-500">
+                    <Replace className="h-3 w-3" />
+                    <span>Replace Image</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingImage}
+                      className="sr-only"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleReplaceImage(f, selectedLayer.id);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      commitDesign((prev) => ({
+                        ...prev,
+                        background: {
+                          ...prev.background,
+                          type: "image",
+                          imageUrl: selectedLayer.src,
+                          imageOpacity: 1,
+                        },
+                      }));
+                      setStatusNote("Set image as canvas background");
+                    }}
+                    className="rounded bg-slate-800 px-2 py-1 hover:bg-slate-700"
+                  >
+                    Set as BG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateLayer(selectedLayer.id, {
+                        flipX: !selectedLayer.flipX,
+                      })
+                    }
+                    className="rounded bg-slate-800 px-2 py-1 hover:bg-slate-700"
+                  >
+                    Flip H
+                  </button>
+                </>
+              )}
+
+              {selectedLayer.type === "text" && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateLayer(selectedLayer.id, { align: "left" })
+                    }
+                    className={`rounded px-2 py-1 ${
+                      selectedLayer.align === "left"
+                        ? "bg-blue-600 text-white"
+                        : "bg-slate-800"
+                    }`}
+                  >
+                    Left
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateLayer(selectedLayer.id, { align: "center" })
+                    }
+                    className={`rounded px-2 py-1 ${
+                      selectedLayer.align === "center"
+                        ? "bg-blue-600 text-white"
+                        : "bg-slate-800"
+                    }`}
+                  >
+                    Center
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateLayer(selectedLayer.id, { align: "right" })
+                    }
+                    className={`rounded px-2 py-1 ${
+                      selectedLayer.align === "right"
+                        ? "bg-blue-600 text-white"
+                        : "bg-slate-800"
+                    }`}
+                  >
+                    Right
+                  </button>
+                  <button
+                    type="button"
+                    disabled={aiLoading}
+                    onClick={() =>
+                      handleAiText(selectedLayer, "translate", "en")
+                    }
+                    className="rounded bg-indigo-700 px-2 py-1 text-white hover:bg-indigo-600"
+                  >
+                    → EN
+                  </button>
+                  <button
+                    type="button"
+                    disabled={aiLoading}
+                    onClick={() =>
+                      handleAiText(selectedLayer, "translate", "hi")
+                    }
+                    className="rounded bg-indigo-700 px-2 py-1 text-white hover:bg-indigo-600"
+                  >
+                    → हिंदी
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={() => duplicateLayer(selectedLayer.id)}
+                className="rounded bg-slate-800 px-2 py-1 hover:bg-slate-700"
+              >
+                Copy
+              </button>
+              <button
+                type="button"
+                onClick={() => deleteLayer(selectedLayer.id)}
+                className="rounded bg-rose-900/70 px-2 py-1 text-rose-200 hover:bg-rose-800"
+              >
+                Delete
+              </button>
+            </div>
+          )}
           <div className="relative rounded shadow-2xl ring-1 ring-slate-800">
             <Stage
               ref={stageRef}
@@ -1484,6 +1815,15 @@ export default function KonvaCanvasEditor({
                   }
                   listening={false}
                 />
+
+                {design.background.imageUrl && (
+                  <CanvasBackgroundImage
+                    src={design.background.imageUrl}
+                    width={design.width}
+                    height={design.height}
+                    opacity={design.background.imageOpacity ?? 1}
+                  />
+                )}
 
                 {design.layers.map((layer) => {
                   if (!layer.visible) return null;
@@ -1807,21 +2147,63 @@ export default function KonvaCanvasEditor({
           )}
         </main>
 
-        {/* Right: Properties Inspector */}
+        {/* Mobile Sub-Tab Switcher (keeps Canvas Preview visible above!) */}
+        <div className="order-2 grid grid-cols-5 border-y border-slate-800 bg-slate-900 text-[11px] font-semibold lg:hidden">
+          {[
+            { id: "inspector", label: "Inspector" },
+            { id: "layers", label: "Layers" },
+            { id: "templates", label: "Presets" },
+            { id: "brand", label: "Brand" },
+            { id: "gallery", label: "Saved" },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setMobileSubTab(
+                  tab.id as "inspector" | "layers" | "templates" | "brand" | "gallery"
+                );
+                if (tab.id !== "inspector") {
+                  setLeftTab(
+                    tab.id as "layers" | "templates" | "brand" | "gallery"
+                  );
+                }
+              }}
+              className={`py-2 ${
+                mobileSubTab === tab.id
+                  ? "border-b-2 border-blue-500 bg-slate-800 text-white"
+                  : "text-slate-400"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Right: Properties Inspector (visible alongside preview!) */}
         <aside
           className={`${
-            mobilePane === "inspector" ? "flex" : "hidden"
-          } lg:col-span-3 lg:flex min-h-0 flex-col border-l border-slate-800 bg-slate-900/70`}
+            mobileSubTab === "inspector" ? "flex" : "hidden"
+          } order-3 lg:col-span-3 lg:flex min-h-0 flex-col border-l border-slate-800 bg-slate-900/70`}
         >
-          <div className="border-b border-slate-800 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Inspector
+          <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <span>Inspector</span>
+            {selectedLayer && (
+              <button
+                type="button"
+                onClick={() => setSelectedId(null)}
+                className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-medium normal-case text-sky-400 hover:bg-slate-700"
+              >
+                Edit Background
+              </button>
+            )}
           </div>
           <div className="flex-1 space-y-4 overflow-y-auto p-3 text-xs">
             {!selectedLayer && (
               <div className="space-y-3">
                 <p className="font-semibold text-slate-200">Canvas Background</p>
                 <label className="block space-y-1">
-                  <span className="text-slate-400">Gradient Start / Solid</span>
+                  <span className="text-slate-400">Gradient Start / Solid Color</span>
                   <input
                     type="color"
                     value={design.background.gradientStart ?? design.background.color}
@@ -1856,6 +2238,74 @@ export default function KonvaCanvasEditor({
                     className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800"
                   />
                 </label>
+
+                <div className="space-y-2 border-t border-slate-800 pt-2">
+                  <span className="block text-slate-400">Background Image</span>
+                  <label className="relative flex w-full cursor-pointer items-center justify-center gap-1.5 rounded bg-emerald-600 px-3 py-2 font-medium text-white hover:bg-emerald-500">
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    <span>
+                      {uploadingImage
+                        ? "Uploading..."
+                        : design.background.imageUrl
+                        ? "Change Background Image"
+                        : "Insert Background Image"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingImage}
+                      className="sr-only"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleBackgroundImageUpload(f);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  {design.background.imageUrl && (
+                    <>
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">
+                          BG Image Opacity (
+                          {Math.round((design.background.imageOpacity ?? 1) * 100)}%)
+                        </span>
+                        <input
+                          type="range"
+                          min={0.1}
+                          max={1}
+                          step={0.05}
+                          value={design.background.imageOpacity ?? 1}
+                          onChange={(e) =>
+                            commitDesign((prev) => ({
+                              ...prev,
+                              background: {
+                                ...prev.background,
+                                imageOpacity: Number(e.target.value),
+                              },
+                            }))
+                          }
+                          className="w-full"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          commitDesign((prev) => ({
+                            ...prev,
+                            background: {
+                              ...prev.background,
+                              type: "gradient",
+                              imageUrl: undefined,
+                            },
+                          }))
+                        }
+                        className="w-full rounded bg-rose-900/60 px-2 py-1.5 text-rose-200 hover:bg-rose-800"
+                      >
+                        Remove Background Image
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             )}
 
@@ -1981,19 +2431,47 @@ export default function KonvaCanvasEditor({
                 {selectedLayer.type === "text" && (
                   <>
                     <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
                         <span className="text-slate-400">
                           Text (Devanagari / English)
                         </span>
-                        <button
-                          type="button"
-                          disabled={aiLoading}
-                          onClick={() => handleAiRewrite(selectedLayer)}
-                          className="inline-flex items-center gap-1 rounded bg-purple-600/80 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-purple-500 disabled:opacity-50"
-                        >
-                          <Wand2 className="h-3 w-3" />
-                          {aiLoading ? "AI..." : "AI Rewrite"}
-                        </button>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={aiLoading}
+                            onClick={() =>
+                              handleAiText(selectedLayer, "translate", "en")
+                            }
+                            className="inline-flex items-center gap-1 rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+                            title="Translate to English"
+                          >
+                            <Languages className="h-3 w-3" />
+                            → EN
+                          </button>
+                          <button
+                            type="button"
+                            disabled={aiLoading}
+                            onClick={() =>
+                              handleAiText(selectedLayer, "translate", "hi")
+                            }
+                            className="inline-flex items-center gap-1 rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+                            title="Translate to Hindi"
+                          >
+                            <Languages className="h-3 w-3" />
+                            → हिंदी
+                          </button>
+                          <button
+                            type="button"
+                            disabled={aiLoading}
+                            onClick={() =>
+                              handleAiText(selectedLayer, "rewrite", "hi")
+                            }
+                            className="inline-flex items-center gap-1 rounded bg-purple-600/80 px-1.5 py-0.5 text-[10px] font-medium text-white hover:bg-purple-500 disabled:opacity-50"
+                          >
+                            <Wand2 className="h-3 w-3" />
+                            {aiLoading ? "..." : "AI"}
+                          </button>
+                        </div>
                       </div>
                       <textarea
                         rows={4}
@@ -2056,9 +2534,9 @@ export default function KonvaCanvasEditor({
                       </select>
                     </label>
 
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-3 gap-2">
                       <label className="block space-y-1">
-                        <span className="text-slate-400">Font Size</span>
+                        <span className="text-slate-400">Size</span>
                         <input
                           type="number"
                           min={12}
@@ -2073,7 +2551,7 @@ export default function KonvaCanvasEditor({
                         />
                       </label>
                       <label className="block space-y-1">
-                        <span className="text-slate-400">Line Height</span>
+                        <span className="text-slate-400">Line Gap</span>
                         <input
                           type="number"
                           min={1.1}
@@ -2083,6 +2561,22 @@ export default function KonvaCanvasEditor({
                           onChange={(e) =>
                             updateLayer(selectedLayer.id, {
                               lineHeight: Number(e.target.value) || 1.4,
+                            })
+                          }
+                          className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-slate-400">Word/Letter Gap</span>
+                        <input
+                          type="number"
+                          min={-4}
+                          max={30}
+                          step={1}
+                          value={selectedLayer.letterSpacing}
+                          onChange={(e) =>
+                            updateLayer(selectedLayer.id, {
+                              letterSpacing: Number(e.target.value) || 0,
                             })
                           }
                           className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
@@ -2243,22 +2737,6 @@ export default function KonvaCanvasEditor({
             )}
           </div>
         </aside>
-      </div>
-
-      {/* Mobile Bottom Pane Switcher */}
-      <div className="grid grid-cols-3 border-t border-slate-800 bg-slate-900 lg:hidden">
-        {(["panel", "canvas", "inspector"] as const).map((pane) => (
-          <button
-            key={pane}
-            type="button"
-            onClick={() => setMobilePane(pane)}
-            className={`py-2.5 text-xs font-semibold capitalize ${
-              mobilePane === pane ? "bg-blue-600 text-white" : "text-slate-400"
-            }`}
-          >
-            {pane === "panel" ? "Templates & Layers" : pane}
-          </button>
-        ))}
       </div>
     </div>
   );

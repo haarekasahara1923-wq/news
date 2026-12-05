@@ -285,6 +285,35 @@ export function DesignEditorShell({ projectId }: { projectId: string }) {
         initialDesign={activeJson}
         newsBindings={newsBindings}
         savingState={savingState}
+        savedDesigns={designs}
+        onSelectSavedDesign={(id) => {
+          const found = designs.find((d) => d.id === id);
+          if (found) {
+            const parsed = goonjDesignSchema.safeParse(found.json);
+            if (parsed.success) {
+              setActiveDesignId(found.id);
+              setActiveJson(parsed.data);
+            }
+          }
+        }}
+        onSaveAsNewFlyer={async (json) => {
+          const res = await fetch("/api/designs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              projectId,
+              type: json.type,
+              ratio: json.ratio,
+              json,
+            }),
+          });
+          if (res.ok) {
+            const { design } = (await res.json()) as { design: DesignRecord };
+            setDesigns((prev) => [design, ...prev]);
+            setActiveDesignId(design.id);
+            setActiveJson(json);
+          }
+        }}
         onAutosave={handleAutosave}
         onSaveVersion={handleSaveVersion}
       />

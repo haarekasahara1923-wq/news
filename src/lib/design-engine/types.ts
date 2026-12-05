@@ -121,10 +121,12 @@ export const goonjDesignSchema = z.object({
   width: z.number().int().positive(),
   height: z.number().int().positive(),
   background: z.object({
-    type: z.enum(["solid", "gradient"]).default("gradient"),
+    type: z.enum(["solid", "gradient", "image"]).default("gradient"),
     color: z.string().default("#0F172A"),
     gradientStart: z.string().default("#0F172A"),
     gradientEnd: z.string().default("#1E3A8A"),
+    imageUrl: z.string().optional(),
+    imageOpacity: z.number().min(0.1).max(1).optional(),
   }),
   layers: z.array(designLayerSchema),
 });
