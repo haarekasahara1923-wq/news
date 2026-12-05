@@ -43,6 +43,8 @@ export const textLayerSchema = baseLayerSchema.extend({
   fontFamily: z.string().default("Noto Sans Devanagari"),
   fontSize: z.number().min(10).max(240).default(44),
   fontWeight: z.enum(["400", "500", "600", "700", "800"]).default("700"),
+  fontStyle: z.enum(["normal", "italic"]).optional(),
+  textDecoration: z.enum(["", "underline"]).optional(),
   fill: z.string().default("#FFFFFF"),
   align: z.enum(["left", "center", "right"]).default("left"),
   lineHeight: z.number().min(1.1).max(2.2).default(1.4),

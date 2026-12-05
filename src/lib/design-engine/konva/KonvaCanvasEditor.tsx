@@ -266,6 +266,16 @@ function CanvasShapeNode({
     const scale = layer.fillImageScale ?? 1;
     const offX = layer.fillImageOffsetX ?? 0;
     const offY = layer.fillImageOffsetY ?? 0;
+    const imgW = fillImg.naturalWidth || w;
+    const imgH = fillImg.naturalHeight || h;
+    const imgAspect = imgW / imgH;
+    const boxAspect = w / h;
+    const baseW = imgAspect > boxAspect ? h * imgAspect : w;
+    const baseH = imgAspect > boxAspect ? h : w / imgAspect;
+    const drawW = baseW * scale;
+    const drawH = baseH * scale;
+    const drawX = (w - drawW) / 2 + offX;
+    const drawY = (h - drawH) / 2 + offY;
 
     return (
       <Group
@@ -320,10 +330,10 @@ function CanvasShapeNode({
       >
         <KonvaImage
           image={fillImg}
-          x={offX}
-          y={offY}
-          width={w * scale}
-          height={h * scale}
+          x={drawX}
+          y={drawY}
+          width={drawW}
+          height={drawH}
         />
         {(layer.strokeWidth ?? 0) > 0 && (
           <Rect
@@ -699,46 +709,61 @@ export default function KonvaCanvasEditor({
     }
   }, [selectedId, design.layers, toolMode]);
 
+  const historyRef = useRef<GoonjDesign[]>([initialDesign]);
+  const historyIdxRef = useRef<number>(0);
+  const designRef = useRef<GoonjDesign>(initialDesign);
+
+  useEffect(() => {
+    designRef.current = design;
+  }, [design]);
+
   const commitDesign = useCallback(
     (updater: (prev: GoonjDesign) => GoonjDesign) => {
-      setDesign((prev) => {
-        const next = updater(prev);
-        setHistory((hist) => {
-          const sliced = hist.slice(0, historyIdx + 1);
-          const pushed = [...sliced, next].slice(-MAX_HISTORY);
-          setHistoryIdx(pushed.length - 1);
-          return pushed;
-        });
-        if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-        autosaveTimerRef.current = setTimeout(() => {
-          onAutosave(next);
-        }, 900);
-        return next;
-      });
+      const next = updater(designRef.current);
+      designRef.current = next;
+      setDesign(next);
+
+      const sliced = historyRef.current.slice(0, historyIdxRef.current + 1);
+      const pushed = [...sliced, next].slice(-MAX_HISTORY);
+      historyRef.current = pushed;
+      historyIdxRef.current = pushed.length - 1;
+      setHistory(pushed);
+      setHistoryIdx(pushed.length - 1);
+
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = setTimeout(() => {
+        onAutosave(next);
+      }, 900);
     },
-    [historyIdx, onAutosave]
+    [onAutosave]
   );
 
   const canUndo = historyIdx > 0;
   const canRedo = historyIdx < history.length - 1;
 
   const undo = useCallback(() => {
-    if (historyIdx <= 0) return;
-    const nextIdx = historyIdx - 1;
-    const snap = history[nextIdx];
+    if (historyIdxRef.current <= 0) return;
+    const nextIdx = historyIdxRef.current - 1;
+    const snap = historyRef.current[nextIdx];
+    if (!snap) return;
+    historyIdxRef.current = nextIdx;
+    designRef.current = snap;
     setHistoryIdx(nextIdx);
     setDesign(snap);
     onAutosave(snap);
-  }, [history, historyIdx, onAutosave]);
+  }, [onAutosave]);
 
   const redo = useCallback(() => {
-    if (historyIdx >= history.length - 1) return;
-    const nextIdx = historyIdx + 1;
-    const snap = history[nextIdx];
+    if (historyIdxRef.current >= historyRef.current.length - 1) return;
+    const nextIdx = historyIdxRef.current + 1;
+    const snap = historyRef.current[nextIdx];
+    if (!snap) return;
+    historyIdxRef.current = nextIdx;
+    designRef.current = snap;
     setHistoryIdx(nextIdx);
     setDesign(snap);
     onAutosave(snap);
-  }, [history, historyIdx, onAutosave]);
+  }, [onAutosave]);
 
   const updateLayer = useCallback(
     (id: string, patch: Partial<DesignLayer>) => {
@@ -856,22 +881,52 @@ export default function KonvaCanvasEditor({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      const isEditingInput =
+        tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+      const key = e.key.toLowerCase();
+
+      if ((e.ctrlKey || e.metaKey) && key === "z") {
+        if (isEditingInput) return;
         e.preventDefault();
         if (e.shiftKey) redo();
         else undo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+      } else if ((e.ctrlKey || e.metaKey) && key === "y") {
         e.preventDefault();
         redo();
-      } else if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
+      } else if (
+        (e.ctrlKey || e.metaKey) &&
+        (key === "b" || key === "i" || key === "u") &&
+        selectedId
+      ) {
+        const sel = designRef.current.layers.find((l) => l.id === selectedId);
+        if (sel && sel.type === "text") {
+          e.preventDefault();
+          if (key === "b") {
+            updateLayer(sel.id, {
+              fontWeight: Number(sel.fontWeight) >= 700 ? "400" : "700",
+            });
+          } else if (key === "i") {
+            updateLayer(sel.id, {
+              fontStyle: sel.fontStyle === "italic" ? "normal" : "italic",
+            });
+          } else if (key === "u") {
+            updateLayer(sel.id, {
+              textDecoration: sel.textDecoration === "underline" ? "" : "underline",
+            });
+          }
+        }
+      } else if (
+        !isEditingInput &&
+        (e.key === "Delete" || e.key === "Backspace") &&
+        selectedId
+      ) {
         e.preventDefault();
         deleteLayer(selectedId);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [undo, redo, selectedId, deleteLayer]);
+  }, [undo, redo, selectedId, deleteLayer, updateLayer]);
 
   const addTextLayer = () => {
     const id = `text-${Date.now().toString(36)}`;
@@ -1250,15 +1305,22 @@ export default function KonvaCanvasEditor({
         error?: string;
         headline?: string;
         alteredText?: string;
+        summary?: string;
+        result?: {
+          headline?: string;
+          alteredText?: string;
+          summary?: string;
+        };
       };
       if (!res.ok) {
         setStatusNote(data.error || "AI request failed");
         return;
       }
+      const payload = data.result ?? data;
       const resultText =
         mode === "translate"
-          ? data.alteredText || data.headline || layer.text
-          : data.headline || data.alteredText || layer.text;
+          ? payload.alteredText || payload.headline || payload.summary || layer.text
+          : payload.headline || payload.alteredText || layer.text;
       setAiSuggestion({
         layerId: layer.id,
         text: resultText,
@@ -2192,11 +2254,14 @@ export default function KonvaCanvasEditor({
                         text={layer.text}
                         fontFamily={layer.fontFamily}
                         fontSize={layer.fontSize}
-                        fontStyle={layer.fontWeight}
+                        fontStyle={`${layer.fontStyle === "italic" ? "italic " : ""}${
+                          Number(layer.fontWeight) >= 700 ? "bold" : "normal"
+                        }`}
+                        textDecoration={layer.textDecoration ?? ""}
                         fill={layer.fill}
                         stroke={layer.stroke}
                         strokeWidth={layer.strokeWidth ?? 0}
-                        shadowColor={layer.shadowColor}
+                        shadowColor={layer.shadowBlur ? layer.shadowColor : undefined}
                         shadowBlur={layer.shadowBlur ?? 0}
                         align={layer.align}
                         lineHeight={layer.lineHeight}
@@ -2361,6 +2426,7 @@ export default function KonvaCanvasEditor({
                 <Transformer
                   ref={transformerRef}
                   rotateEnabled
+                  keepRatio={false}
                   boundBoxFunc={(oldBox, newBox) => {
                     if (newBox.width < 16 || newBox.height < 16) return oldBox;
                     return newBox;
@@ -2661,6 +2727,40 @@ export default function KonvaCanvasEditor({
                   </button>
                 </div>
 
+                {/* Exact Width & Height adjustment */}
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block space-y-1">
+                    <span className="text-[11px] text-slate-400">Width (px)</span>
+                    <input
+                      type="number"
+                      min={20}
+                      max={4096}
+                      value={selectedLayer.width}
+                      onChange={(e) =>
+                        updateLayer(selectedLayer.id, {
+                          width: Math.max(20, Number(e.target.value) || 20),
+                        })
+                      }
+                      className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] text-slate-400">Height (px)</span>
+                    <input
+                      type="number"
+                      min={20}
+                      max={4096}
+                      value={selectedLayer.height}
+                      onChange={(e) =>
+                        updateLayer(selectedLayer.id, {
+                          height: Math.max(20, Number(e.target.value) || 20),
+                        })
+                      }
+                      className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+                    />
+                  </label>
+                </div>
+
                 {/* Opacity */}
                 <label className="block space-y-1">
                   <span className="text-slate-400">
@@ -2889,6 +2989,100 @@ export default function KonvaCanvasEditor({
                           <option value="right">Right</option>
                         </select>
                       </label>
+                    </div>
+
+                    {/* Bold / Italic / Underline + Effects (None / Drop / Glow / Echo) */}
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateLayer(selectedLayer.id, {
+                            fontWeight:
+                              Number(selectedLayer.fontWeight) >= 700
+                                ? "400"
+                                : "700",
+                          })
+                        }
+                        className={`flex-1 rounded py-1.5 font-bold ${
+                          Number(selectedLayer.fontWeight) >= 700
+                            ? "bg-blue-600 text-white"
+                            : "bg-slate-800 text-slate-300"
+                        }`}
+                        title="Bold (Ctrl+B)"
+                      >
+                        B
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateLayer(selectedLayer.id, {
+                            fontStyle:
+                              selectedLayer.fontStyle === "italic"
+                                ? "normal"
+                                : "italic",
+                          })
+                        }
+                        className={`flex-1 rounded py-1.5 italic ${
+                          selectedLayer.fontStyle === "italic"
+                            ? "bg-blue-600 text-white"
+                            : "bg-slate-800 text-slate-300"
+                        }`}
+                        title="Italic (Ctrl+I)"
+                      >
+                        I
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateLayer(selectedLayer.id, {
+                            textDecoration:
+                              selectedLayer.textDecoration === "underline"
+                                ? ""
+                                : "underline",
+                          })
+                        }
+                        className={`flex-1 rounded py-1.5 underline ${
+                          selectedLayer.textDecoration === "underline"
+                            ? "bg-blue-600 text-white"
+                            : "bg-slate-800 text-slate-300"
+                        }`}
+                        title="Underline (Ctrl+U)"
+                      >
+                        U
+                      </button>
+                    </div>
+
+                    <div className="space-y-1 border-t border-slate-800 pt-2">
+                      <span className="block text-slate-400">Text Effects</span>
+                      <div className="grid grid-cols-4 gap-1">
+                        {[
+                          { label: "None", shadowBlur: 0, shadowColor: undefined, strokeWidth: 0 },
+                          { label: "Drop", shadowBlur: 10, shadowColor: "#000000", strokeWidth: 0 },
+                          { label: "Glow", shadowBlur: 18, shadowColor: "#38BDF8", strokeWidth: 0 },
+                          { label: "Echo", shadowBlur: 6, shadowColor: "#EC4899", strokeWidth: 2, stroke: "#FFFFFF" },
+                        ].map((fx) => (
+                          <button
+                            key={fx.label}
+                            type="button"
+                            onClick={() =>
+                              updateLayer(selectedLayer.id, {
+                                shadowBlur: fx.shadowBlur,
+                                shadowColor: fx.shadowColor,
+                                strokeWidth: fx.strokeWidth,
+                                ...(fx.stroke ? { stroke: fx.stroke } : {}),
+                              })
+                            }
+                            className={`rounded py-1 text-[11px] font-medium ${
+                              (selectedLayer.shadowBlur ?? 0) === fx.shadowBlur &&
+                              (selectedLayer.strokeWidth ?? 0) === fx.strokeWidth
+                                ? "bg-purple-600 text-white"
+                                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                            }`}
+                          >
+                            {fx.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
 
                     {/* Text Outline & Shadow Effects */}
