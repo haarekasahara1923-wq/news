@@ -2,10 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   chromaKeyMatrix,
   clipFilterCss,
+  durationAfterSpeedChange,
+  liveEffectState,
+  mediaBoxStyle,
   motionEffect,
+  shapeClipPath,
   textAnimationEffect,
   transitionEffect,
 } from "@/lib/video-timeline/effects";
+import { makeClip, parseSrt } from "@/lib/video-timeline/clip-tools";
 import { removeBackgroundPixels } from "@/lib/video-timeline/bg-remove";
 import { goonjVideoProjectSchema } from "@/lib/video-timeline/types";
 import { buildStarterVideoProject } from "@/lib/video-timeline/presets";
@@ -120,5 +125,36 @@ describe("project schema backwards compatibility", () => {
     });
     expect(withFx.clips[0].motion).toBe("pulse");
     expect(withFx.meta.backgroundImage).toBe("https://x/y.png");
+  });
+});
+
+describe("VN-style tools (SRT, speed, shapes, live FX)", () => {
+  it("parses SRT and WebVTT cues", () => {
+    const srt = `1\n00:00:01,000 --> 00:00:03,500\nBreaking News\n\n2\n00:00:04.000 --> 00:00:06.000\n<b>Jaipur</b> Update`;
+    const cues = parseSrt(srt);
+    expect(cues).toHaveLength(2);
+    expect(cues[0]).toEqual({ startSec: 1, endSec: 3.5, text: "Breaking News" });
+    expect(cues[1]).toEqual({ startSec: 4, endSec: 6, text: "Jaipur Update" });
+  });
+
+  it("recomputes clip duration when speed changes", () => {
+    expect(durationAfterSpeedChange(10, 1, 2)).toBe(5);
+    expect(durationAfterSpeedChange(10, 2, 0.5)).toBe(40);
+  });
+
+  it("builds shape clip paths, media box styles, and live effects", () => {
+    expect(shapeClipPath("star")).toContain("polygon(");
+    expect(shapeClipPath("circle")).toContain("ellipse(");
+    const clip = makeClip({
+      id: "s1",
+      trackId: "track-overlay",
+      kind: "image",
+      maskShape: "heart",
+      borderWidth: 4,
+      borderColor: "#fff",
+    });
+    expect(mediaBoxStyle(clip).clipPath).toContain("polygon(");
+    expect(liveEffectState("vhs", 1, 30).scanlines).toBe(true);
+    expect(liveEffectState("strobe", 0.05, 1).opacityMul).toBe(1);
   });
 });

@@ -47,6 +47,7 @@ import {
 import { EditorComposition } from "@/remotion/video/EditorComposition";
 import {
   type GoonjVideoProject,
+  type ShapeType,
   type TimelineClip,
   type TransitionKind,
   type TextAnimation,
@@ -74,7 +75,9 @@ import { removeBackgroundFromUrl } from "@/lib/video-timeline/bg-remove";
 import {
   TEXT_ANIMATION_OPTIONS,
   TEXT_EFFECT_OPTIONS,
+  durationAfterSpeedChange,
 } from "@/lib/video-timeline/effects";
+import { makeClip, parseSrt } from "@/lib/video-timeline/clip-tools";
 import { ClipEffectsPanel } from "./ClipEffectsPanel";
 import {
   NewVideoModal,
@@ -511,6 +514,91 @@ export function TimelineEditorShell({
       }
     },
     [patchMeta]
+  );
+
+  const addShapeClip = useCallback(
+    (shapeType: ShapeType = "rect") => {
+      const cur = projectRef.current;
+      if (!cur) return;
+      const dims = getVideoDimensions(cur.meta.ratio);
+      const size = Math.round(Math.min(dims.width, dims.height) * 0.28);
+      const id = `shape-${Date.now().toString(36)}`;
+      const clip = makeClip({
+        id,
+        trackId: "track-overlay",
+        kind: "shape",
+        name: `Shape (${shapeType})`,
+        startSec: Number(currentSec.toFixed(2)),
+        durationSec: 4,
+        shapeType,
+        fill: "#EF4444",
+        borderColor: "#FFFFFF",
+        borderWidth: 0,
+        cornerRadius: 12,
+        transform: {
+          x: Math.round((dims.width - size) / 2),
+          y: Math.round((dims.height - size) / 2),
+          width: size,
+          height: size,
+          scale: 1,
+          rotation: 0,
+          opacity: 1,
+        },
+      });
+      commitProject((prev) =>
+        recomputeProjectDuration({
+          ...prev,
+          tracks: prev.tracks.map((t) =>
+            t.id === "track-overlay" ? { ...t, collapsed: false } : t
+          ),
+          clips: [...prev.clips, clip],
+        })
+      );
+      selectClip(id);
+      setStatusNote(`Added ${shapeType} shape at ${clip.startSec.toFixed(1)}s`);
+    },
+    [commitProject, currentSec, selectClip]
+  );
+
+  const handleImportSrt = useCallback(
+    async (file: File) => {
+      try {
+        const text = await file.text();
+        const cues = parseSrt(text);
+        if (cues.length === 0) {
+          setStatusNote("No valid subtitles found in SRT/VTT file");
+          return;
+        }
+        const newClips = cues.map((cue, idx) =>
+          makeClip({
+            id: `sub-${Date.now().toString(36)}-${idx}`,
+            trackId: "track-subtitles",
+            kind: "subtitle",
+            name: `Sub ${idx + 1}`,
+            startSec: Number(cue.startSec.toFixed(2)),
+            durationSec: Math.max(0.4, Number((cue.endSec - cue.startSec).toFixed(2))),
+            text: cue.text,
+            fontSize: 34,
+            fill: "#FFFFFF",
+            bgColor: "#090D16",
+            align: "center",
+          })
+        );
+        commitProject((prev) =>
+          recomputeProjectDuration({
+            ...prev,
+            tracks: prev.tracks.map((t) =>
+              t.id === "track-subtitles" ? { ...t, collapsed: false } : t
+            ),
+            clips: [...prev.clips, ...newClips],
+          })
+        );
+        setStatusNote(`Imported ${newClips.length} subtitles from ${file.name}`);
+      } catch {
+        setStatusNote("Could not read subtitle file");
+      }
+    },
+    [commitProject]
   );
 
   useEffect(() => {
@@ -1179,6 +1267,7 @@ export function TimelineEditorShell({
       (c) =>
         (c.kind === "text" ||
           c.kind === "badge" ||
+          c.kind === "shape" ||
           c.kind === "blur" ||
           c.kind === "video" ||
           c.kind === "image" ||
@@ -1622,6 +1711,27 @@ export function TimelineEditorShell({
             className="inline-flex h-9 items-center gap-1 rounded bg-slate-800 px-2.5 hover:bg-slate-700"
           >
             + Sub
+          </button>
+          <label className="relative inline-flex h-9 cursor-pointer items-center gap-1 rounded bg-slate-800 px-2.5 hover:bg-slate-700">
+            <span>+ SRT</span>
+            <input
+              type="file"
+              accept=".srt,.vtt,text/plain"
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handleImportSrt(f);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => addShapeClip("rect")}
+            className="inline-flex h-9 items-center gap-1 rounded bg-slate-800 px-2.5 hover:bg-slate-700"
+          >
+            <Square className="h-3.5 w-3.5 text-rose-400" />
+            + Shape
           </button>
           <button
             type="button"
@@ -2659,34 +2769,175 @@ function ClipInspector({
         bgBusy={bgBusy}
       />
 
+      {clip.kind === "shape" && (
+        <div className="space-y-2 border-t border-slate-800 pt-2">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Shape Style
+          </span>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block space-y-1">
+              <span className="text-slate-400">Shape</span>
+              <select
+                value={clip.shapeType ?? "rect"}
+                onChange={(e) =>
+                  onUpdate({ shapeType: e.target.value as ShapeType })
+                }
+                className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+              >
+                <option value="rect">Rectangle</option>
+                <option value="circle">Circle</option>
+                <option value="triangle">Triangle</option>
+                <option value="star">Star</option>
+                <option value="heart">Heart</option>
+                <option value="diamond">Diamond</option>
+                <option value="arrow">Arrow</option>
+                <option value="line">Line / Divider</option>
+              </select>
+            </label>
+            <label className="block space-y-1">
+              <span className="text-slate-400">Fill Color</span>
+              <input
+                type="color"
+                value={clip.fill || "#EF4444"}
+                onChange={(e) => onUpdate({ fill: e.target.value })}
+                className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800 p-0.5"
+              />
+            </label>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <label className="block space-y-1">
+              <span className="text-slate-400">Corner</span>
+              <input
+                type="number"
+                min={0}
+                max={200}
+                value={clip.cornerRadius ?? 12}
+                onChange={(e) =>
+                  onUpdate({ cornerRadius: Math.max(0, Number(e.target.value) || 0) })
+                }
+                className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-slate-400">Border</span>
+              <input
+                type="number"
+                min={0}
+                max={40}
+                value={clip.borderWidth ?? 0}
+                onChange={(e) =>
+                  onUpdate({ borderWidth: Math.max(0, Number(e.target.value) || 0) })
+                }
+                className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-slate-400">Border Color</span>
+              <input
+                type="color"
+                value={clip.borderColor || "#ffffff"}
+                onChange={(e) => onUpdate({ borderColor: e.target.value })}
+                className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800 p-0.5"
+              />
+            </label>
+          </div>
+        </div>
+      )}
+
       {(clip.kind === "video" || clip.kind === "audio") && (
-        <div className="grid grid-cols-2 gap-2">
-          <label className="block space-y-1">
-            <span className="text-slate-400">Speed ({clip.speed}x)</span>
-            <input
-              type="range"
-              min={0.5}
-              max={2}
-              step={0.1}
-              value={clip.speed}
-              onChange={(e) => onUpdate({ speed: Number(e.target.value) })}
-              className="w-full"
-            />
-          </label>
-          <label className="block space-y-1">
-            <span className="text-slate-400">
-              Volume ({Math.round(clip.volume * 100)}%)
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={1.5}
-              step={0.05}
-              value={clip.volume}
-              onChange={(e) => onUpdate({ volume: Number(e.target.value) })}
-              className="w-full"
-            />
-          </label>
+        <div className="space-y-2 border-t border-slate-800 pt-2">
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block space-y-1">
+              <span className="text-slate-400">Speed ({clip.speed}x)</span>
+              <input
+                type="range"
+                min={0.25}
+                max={4}
+                step={0.05}
+                value={clip.speed}
+                onChange={(e) => {
+                  const nextSpeed = Number(e.target.value);
+                  onUpdate({
+                    speed: nextSpeed,
+                    durationSec: durationAfterSpeedChange(
+                      clip.durationSec,
+                      clip.speed,
+                      nextSpeed
+                    ),
+                  });
+                }}
+                className="w-full"
+              />
+            </label>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">
+                  Volume ({Math.round(clip.volume * 100)}%)
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdate({ volume: clip.volume > 0 ? 0 : 1 })
+                  }
+                  className="text-[10px] text-cyan-300 hover:underline"
+                >
+                  {clip.volume > 0 ? "Mute" : "Unmute"}
+                </button>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1.5}
+                step={0.05}
+                value={clip.volume}
+                onChange={(e) => onUpdate({ volume: Number(e.target.value) })}
+                className="w-full"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block space-y-1">
+              <span className="text-slate-400">
+                Fade In ({clip.fadeInSec.toFixed(1)}s)
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={5}
+                step={0.1}
+                value={clip.fadeInSec}
+                onChange={(e) => onUpdate({ fadeInSec: Number(e.target.value) })}
+                className="w-full"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-slate-400">
+                Fade Out ({clip.fadeOutSec.toFixed(1)}s)
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={5}
+                step={0.1}
+                value={clip.fadeOutSec}
+                onChange={(e) => onUpdate({ fadeOutSec: Number(e.target.value) })}
+                className="w-full"
+              />
+            </label>
+          </div>
+          {clip.kind === "video" && (
+            <button
+              type="button"
+              onClick={() => onUpdate({ freeze: !clip.freeze })}
+              className={`rounded border px-2.5 py-1 text-[11px] font-medium ${
+                clip.freeze
+                  ? "border-cyan-500 bg-cyan-600/30 text-cyan-200"
+                  : "border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+            >
+              {clip.freeze ? "Freeze Frame: ON (at Trim In)" : "Freeze Frame"}
+            </button>
+          )}
         </div>
       )}
 

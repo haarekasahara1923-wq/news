@@ -18,7 +18,11 @@ import {
   chromaKeyMatrix,
   clipFilterCss,
   identityEffect,
+  liveEffectState,
+  mediaBoxStyle,
   motionEffect,
+  shapeClipPath,
+  sharpenKernel,
   textAnimationEffect,
   textEffectStyle,
   transitionEffect,
@@ -95,6 +99,44 @@ const ClipVisualInner: React.FC<{
 
   const mediaUrl =
     useProxyMedia && clip.proxyUrl ? clip.proxyUrl : clip.sourceUrl;
+  const flipCss = [
+    clip.flipH ? "scaleX(-1)" : "",
+    clip.flipV ? "scaleY(-1)" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const boxStyle = mediaBoxStyle(clip);
+
+  const renderOverlays = () => (
+    <>
+      {clip.vignette && clip.vignette > 0 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            background: `radial-gradient(circle, transparent 42%, rgba(0,0,0,${(
+              clip.vignette * 0.85
+            ).toFixed(2)}) 100%)`,
+          }}
+        />
+      ) : null}
+      {clip.grain && clip.grain > 0 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            opacity: clip.grain * 0.35,
+            backgroundImage:
+              "radial-gradient(rgba(255,255,255,0.45) 1px, transparent 0), radial-gradient(rgba(0,0,0,0.45) 1px, transparent 0)",
+            backgroundSize: "6px 6px",
+            backgroundPosition: "0 0, 3px 3px",
+          }}
+        />
+      ) : null}
+    </>
+  );
 
   if (clip.kind === "image" && mediaUrl) {
     return (
@@ -106,19 +148,36 @@ const ClipVisualInner: React.FC<{
           width: clip.transform.width,
           height: clip.transform.height,
           opacity,
-          transform: `scale(${scale}) rotate(${clip.transform.rotation}deg)`,
+          transform: `scale(${scale}) rotate(${clip.transform.rotation}deg) ${flipCss}`.trim(),
           overflow: "hidden",
+          ...boxStyle,
         }}
       >
+        {clip.fitMode === "fit" && clip.blurFill && (
+          <Img
+            src={mediaUrl}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              filter: "blur(24px) brightness(0.75)",
+              transform: "scale(1.12)",
+            }}
+          />
+        )}
         <Img
           src={mediaUrl}
           style={{
+            position: "relative",
             width: "100%",
             height: "100%",
             objectFit: clip.fitMode === "fit" ? "contain" : "cover",
             objectPosition: `${clip.focalPoint.x * 100}% ${clip.focalPoint.y * 100}%`,
           }}
         />
+        {renderOverlays()}
         {clip.mediaLabel !== "none" && (
           <div
             style={{
@@ -150,22 +209,85 @@ const ClipVisualInner: React.FC<{
           width: clip.transform.width,
           height: clip.transform.height,
           opacity,
-          transform: `scale(${scale}) rotate(${clip.transform.rotation}deg)`,
+          transform: `scale(${scale}) rotate(${clip.transform.rotation}deg) ${flipCss}`.trim(),
           overflow: "hidden",
+          ...boxStyle,
         }}
       >
+        {clip.fitMode === "fit" && clip.blurFill && (
+          <OffthreadVideo
+            src={mediaUrl}
+            startFrom={Math.round(clip.trimInSec * fps)}
+            playbackRate={clip.freeze ? 0.0001 : clip.speed}
+            volume={0}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              filter: "blur(24px) brightness(0.75)",
+              transform: "scale(1.12)",
+            }}
+          />
+        )}
         <OffthreadVideo
           src={mediaUrl}
           startFrom={Math.round(clip.trimInSec * fps)}
-          playbackRate={clip.speed}
-          volume={clip.volume}
+          playbackRate={clip.freeze ? 0.0001 : clip.speed}
+          volume={clip.freeze ? 0 : clip.volume}
           style={{
+            position: "relative",
             width: "100%",
             height: "100%",
             objectFit: clip.fitMode === "fit" ? "contain" : "cover",
           }}
         />
+        {renderOverlays()}
       </div>
+    );
+  }
+
+  if (clip.kind === "shape") {
+    const st = clip.shapeType ?? "rect";
+    if (st === "line") {
+      return (
+        <div
+          style={{
+            position: "absolute",
+            left: x,
+            top: y + clip.transform.height / 2 - Math.max(4, clip.borderWidth ?? 8) / 2,
+            width: clip.transform.width,
+            height: Math.max(4, clip.borderWidth ?? 8),
+            opacity,
+            backgroundColor: clip.fill || "#EF4444",
+            borderRadius: 999,
+            transform: `scale(${scale}) rotate(${clip.transform.rotation}deg)`,
+          }}
+        />
+      );
+    }
+    const shapeClip = shapeClipPath(st);
+    return (
+      <div
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          width: clip.transform.width,
+          height: clip.transform.height,
+          opacity,
+          backgroundColor: clip.fill || "#EF4444",
+          clipPath: shapeClip,
+          borderRadius:
+            !shapeClip && st === "rect" ? clip.cornerRadius ?? 12 : undefined,
+          border:
+            !shapeClip && clip.borderWidth && clip.borderWidth > 0
+              ? `${clip.borderWidth}px solid ${clip.borderColor || "#FFFFFF"}`
+              : undefined,
+          transform: `scale(${scale}) rotate(${clip.transform.rotation}deg)`,
+        }}
+      />
     );
   }
 
@@ -314,13 +436,18 @@ const ClipVisual: React.FC<{
   ]);
 
   const keyId = `ck-${clip.id}`;
+  const shId = `sh-${clip.id}`;
   const useKey =
     (clip.kind === "image" || clip.kind === "video") &&
     !!clip.chromaKey &&
     clip.chromaKey !== "none";
+  const useSharpen = !!clip.sharpen && clip.sharpen > 0;
+  const live = liveEffectState(clip.liveEffect, localSec, frame);
+
   const filters = [
     useKey ? `url(#${keyId})` : "",
     clipFilterCss(clip),
+    live.filter,
     fx.blur > 0 ? `blur(${fx.blur}px)` : "",
   ]
     .filter(Boolean)
@@ -328,7 +455,7 @@ const ClipVisual: React.FC<{
 
   const t = clip.transform;
   const transformCss = [
-    `translate(${fx.tx}px, ${fx.ty}px)`,
+    `translate(${fx.tx + live.tx}px, ${fx.ty + live.ty}px)`,
     fx.rotateY ? `perspective(1200px) rotateY(${fx.rotateY}deg)` : "",
     `scale(${fx.scale})`,
     fx.rotate ? `rotate(${fx.rotate}deg)` : "",
@@ -350,27 +477,53 @@ const ClipVisual: React.FC<{
         position: "absolute",
         inset: 0,
         pointerEvents: "none",
-        opacity: fx.opacity,
+        opacity: fx.opacity * live.opacityMul,
         transform: transformCss,
         transformOrigin: `${t.x + t.width / 2}px ${t.y + t.height / 2}px`,
         filter: filters || undefined,
         clipPath,
+        mixBlendMode:
+          clip.blendMode && clip.blendMode !== "normal"
+            ? (clip.blendMode as React.CSSProperties["mixBlendMode"])
+            : undefined,
       }}
     >
-      {useKey && (
+      {(useKey || useSharpen) && (
         <svg width="0" height="0" style={{ position: "absolute" }}>
-          <filter id={keyId} colorInterpolationFilters="sRGB">
-            <feColorMatrix
-              type="matrix"
-              values={chromaKeyMatrix(
-                clip.chromaKey === "blue" ? "blue" : "green",
-                clip.chromaStrength ?? 0.5
-              )}
-            />
-          </filter>
+          {useKey && (
+            <filter id={keyId} colorInterpolationFilters="sRGB">
+              <feColorMatrix
+                type="matrix"
+                values={chromaKeyMatrix(
+                  clip.chromaKey === "blue" ? "blue" : "green",
+                  clip.chromaStrength ?? 0.5
+                )}
+              />
+            </filter>
+          )}
+          {useSharpen && (
+            <filter id={shId}>
+              <feConvolveMatrix
+                order="3"
+                kernelMatrix={sharpenKernel(clip.sharpen ?? 0)}
+                preserveAlpha="true"
+              />
+            </filter>
+          )}
         </svg>
       )}
       <ClipVisualInner clip={clip} useProxyMedia={useProxyMedia} />
+      {live.scanlines && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            backgroundImage:
+              "repeating-linear-gradient(to bottom, rgba(0,0,0,0.22) 0px, rgba(0,0,0,0.22) 2px, transparent 2px, transparent 5px)",
+          }}
+        />
+      )}
     </div>
   );
 };
@@ -451,6 +604,15 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
           if (track?.muted || !clip.sourceUrl) return null;
           const duckFactor =
             clip.autoDucking && activeVoice ? 0.35 : 1;
+          const localSec = Math.max(0, currentSec - clip.startSec);
+          const fadeInMul =
+            clip.fadeInSec > 0
+              ? Math.min(1, localSec / clip.fadeInSec)
+              : 1;
+          const fadeOutMul =
+            clip.fadeOutSec > 0
+              ? Math.min(1, Math.max(0, clip.durationSec - localSec) / clip.fadeOutSec)
+              : 1;
           return (
             <Sequence
               key={clip.id}
@@ -459,7 +621,8 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
             >
               <Audio
                 src={clip.sourceUrl}
-                volume={clip.volume * duckFactor}
+                startFrom={Math.round(clip.trimInSec * fps)}
+                volume={clip.volume * duckFactor * fadeInMul * fadeOutMul}
                 playbackRate={clip.speed}
               />
             </Sequence>

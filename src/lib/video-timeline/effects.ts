@@ -1,6 +1,7 @@
 import type {
   ClipMotion,
   FilterPreset,
+  LiveEffect,
   TextAnimation,
   TextEffect,
   TimelineClip,
@@ -21,6 +22,14 @@ export const FILTER_PRESETS: Array<{
   { id: "sepia", label: "Sepia", css: "sepia(0.9)" },
   { id: "dramatic", label: "Dramatic", css: "contrast(1.35) saturate(1.2) brightness(0.92)" },
   { id: "fade", label: "Faded", css: "contrast(0.85) brightness(1.1) saturate(0.85)" },
+  { id: "cinematic", label: "Cinematic", css: "contrast(1.2) saturate(1.1) sepia(0.15) hue-rotate(-6deg) brightness(0.95)" },
+  { id: "noir", label: "Noir", css: "grayscale(1) contrast(1.5) brightness(0.9)" },
+  { id: "pastel", label: "Pastel", css: "saturate(0.75) brightness(1.15) contrast(0.9)" },
+  { id: "neon", label: "Neon", css: "saturate(2) contrast(1.2) hue-rotate(15deg)" },
+  { id: "golden", label: "Golden hour", css: "sepia(0.35) saturate(1.4) brightness(1.08) hue-rotate(-12deg)" },
+  { id: "moody", label: "Moody", css: "contrast(1.25) saturate(0.8) brightness(0.85) hue-rotate(8deg)" },
+  { id: "retro", label: "Retro", css: "sepia(0.4) contrast(1.1) saturate(1.3) hue-rotate(-18deg)" },
+  { id: "sunset", label: "Sunset", css: "sepia(0.3) saturate(1.6) hue-rotate(-25deg) brightness(1.05)" },
 ];
 
 export const TRANSITION_OPTIONS: Array<{ id: TransitionKind; label: string }> = [
@@ -256,10 +265,213 @@ export function clipFilterCss(clip: TimelineClip): string {
   if (typeof clip.saturation === "number" && clip.saturation !== 1) {
     parts.push(`saturate(${clip.saturation})`);
   }
+  const temp = clip.temperature ?? 0;
+  if (temp > 0) {
+    parts.push(`sepia(${(temp * 0.35).toFixed(3)}) hue-rotate(${(-temp * 10).toFixed(1)}deg)`);
+  } else if (temp < 0) {
+    parts.push(`hue-rotate(${(-temp * 20).toFixed(1)}deg) saturate(${(1 + -temp * 0.1).toFixed(3)})`);
+  }
+  const hueDeg = (clip.hue ?? 0) + (clip.tint ?? 0) * 25;
+  if (hueDeg !== 0) parts.push(`hue-rotate(${hueDeg.toFixed(1)}deg)`);
+  if (clip.sharpen && clip.sharpen > 0) parts.push(`url(#sh-${clip.id})`);
   if (clip.effectBlur && clip.effectBlur > 0) {
     parts.push(`blur(${clip.effectBlur}px)`);
   }
   return parts.join(" ");
+}
+
+/** 3x3 sharpen convolution kernel for an SVG feConvolveMatrix. */
+export function sharpenKernel(amount: number): string {
+  const s = Math.min(1, Math.max(0, amount)) * 1.2;
+  return `0 ${-s} 0 ${-s} ${1 + 4 * s} ${-s} 0 ${-s} 0`;
+}
+
+function regularPolygon(points: Array<[number, number]>): string {
+  return `polygon(${points.map(([x, y]) => `${x.toFixed(2)}% ${y.toFixed(2)}%`).join(", ")})`;
+}
+
+function starPoints(): Array<[number, number]> {
+  const pts: Array<[number, number]> = [];
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? 50 : 20;
+    const a = (Math.PI / 5) * i - Math.PI / 2;
+    pts.push([50 + r * Math.cos(a), 50 + r * Math.sin(a)]);
+  }
+  return pts;
+}
+
+function heartPoints(): Array<[number, number]> {
+  const raw: Array<[number, number]> = [];
+  for (let i = 0; i < 48; i++) {
+    const t = (Math.PI * 2 * i) / 48;
+    const x = 16 * Math.pow(Math.sin(t), 3);
+    const y =
+      -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+    raw.push([x, y]);
+  }
+  const xs = raw.map((p) => p[0]);
+  const ys = raw.map((p) => p[1]);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  return raw.map(([x, y]) => [
+    ((x - minX) / (maxX - minX)) * 100,
+    ((y - minY) / (maxY - minY)) * 100,
+  ]);
+}
+
+const SHAPE_CLIP_PATHS: Record<string, string | undefined> = {
+  circle: "ellipse(50% 50% at 50% 50%)",
+  ellipse: "ellipse(50% 38% at 50% 50%)",
+  rounded: "inset(0 round 12%)",
+  diamond: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)",
+  triangle: "polygon(50% 0%, 100% 100%, 0% 100%)",
+  arrow:
+    "polygon(0% 35%, 60% 35%, 60% 10%, 100% 50%, 60% 90%, 60% 65%, 0% 65%)",
+  star: regularPolygon(starPoints()),
+  heart: regularPolygon(heartPoints()),
+};
+
+/** CSS clip-path for a mask / shape name. `none`, `rect` and `line` return undefined. */
+export function shapeClipPath(name?: string): string | undefined {
+  if (!name) return undefined;
+  return SHAPE_CLIP_PATHS[name];
+}
+
+export const MASK_OPTIONS: Array<{ id: string; label: string }> = [
+  { id: "none", label: "None" },
+  { id: "circle", label: "Circle" },
+  { id: "ellipse", label: "Oval" },
+  { id: "rounded", label: "Rounded" },
+  { id: "star", label: "Star" },
+  { id: "heart", label: "Heart" },
+  { id: "diamond", label: "Diamond" },
+  { id: "triangle", label: "Triangle" },
+];
+
+export const BLEND_OPTIONS = [
+  "normal",
+  "multiply",
+  "screen",
+  "overlay",
+  "darken",
+  "lighten",
+  "color-dodge",
+  "difference",
+  "soft-light",
+] as const;
+
+export const LIVE_EFFECT_OPTIONS: Array<{ id: LiveEffect; label: string }> = [
+  { id: "none", label: "None" },
+  { id: "glitch", label: "Glitch" },
+  { id: "vhs", label: "VHS" },
+  { id: "flash", label: "Flash" },
+  { id: "strobe", label: "Strobe" },
+  { id: "rgb", label: "RGB split" },
+  { id: "scanlines", label: "Scanlines" },
+];
+
+/** Deterministic pseudo-random in [0,1) from an integer seed. */
+export function seededRandom(seed: number): number {
+  const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+export interface LiveEffectState {
+  filter: string;
+  tx: number;
+  ty: number;
+  opacityMul: number;
+  scanlines: boolean;
+}
+
+/** Frame-based "live" effects (glitch, VHS, flash, strobe ...). */
+export function liveEffectState(
+  effect: LiveEffect | undefined,
+  localSec: number,
+  frame: number
+): LiveEffectState {
+  const out: LiveEffectState = {
+    filter: "",
+    tx: 0,
+    ty: 0,
+    opacityMul: 1,
+    scanlines: false,
+  };
+  switch (effect) {
+    case "glitch": {
+      const r = seededRandom(Math.floor(frame / 3));
+      if (r > 0.7) {
+        out.tx = (r - 0.85) * 80;
+        out.ty = (seededRandom(frame) - 0.5) * 12;
+        out.filter = `hue-rotate(${Math.round(r * 90)}deg) drop-shadow(6px 0 rgba(255,0,0,0.7)) drop-shadow(-6px 0 rgba(0,255,255,0.7))`;
+      }
+      break;
+    }
+    case "vhs":
+      out.filter = "saturate(1.4) contrast(1.1) blur(0.6px)";
+      out.tx = (seededRandom(Math.floor(frame / 2)) - 0.5) * 6;
+      out.scanlines = true;
+      break;
+    case "flash": {
+      const phase = localSec % 1;
+      const pulse = Math.max(0, 1 - phase / 0.18);
+      out.filter = `brightness(${(1 + 1.4 * pulse).toFixed(3)})`;
+      break;
+    }
+    case "strobe":
+      out.opacityMul = Math.floor(localSec * 8) % 2 === 0 ? 1 : 0.15;
+      break;
+    case "rgb":
+      out.filter =
+        "drop-shadow(5px 0 rgba(255,0,60,0.6)) drop-shadow(-5px 0 rgba(0,200,255,0.6))";
+      break;
+    case "scanlines":
+      out.scanlines = true;
+      break;
+    default:
+      break;
+  }
+  return out;
+}
+
+/** New duration of a clip after a speed change (keeps the same source range). */
+export function durationAfterSpeedChange(
+  durationSec: number,
+  oldSpeed: number,
+  newSpeed: number
+): number {
+  const next = (durationSec * oldSpeed) / Math.max(0.01, newSpeed);
+  return Math.min(600, Math.max(0.2, Number(next.toFixed(2))));
+}
+
+/** Static box styling for image / video / shape clips (crop, mask, corners, border, shadow). */
+export function mediaBoxStyle(clip: TimelineClip): {
+  clipPath?: string;
+  borderRadius?: number;
+  border?: string;
+  boxShadow?: string;
+} {
+  const out: ReturnType<typeof mediaBoxStyle> = {};
+  const top = clip.cropTop ?? 0;
+  const right = clip.cropRight ?? 0;
+  const bottom = clip.cropBottom ?? 0;
+  const left = clip.cropLeft ?? 0;
+  const mask = shapeClipPath(clip.maskShape);
+  if (mask) {
+    out.clipPath = mask;
+  } else if (top || right || bottom || left) {
+    out.clipPath = `inset(${top}% ${right}% ${bottom}% ${left}%)`;
+  }
+  if (clip.cornerRadius) out.borderRadius = clip.cornerRadius;
+  if (clip.borderWidth && clip.borderWidth > 0) {
+    out.border = `${clip.borderWidth}px solid ${clip.borderColor || "#FFFFFF"}`;
+  }
+  if (clip.dropShadow && clip.dropShadow > 0 && !out.clipPath) {
+    out.boxShadow = `0 ${Math.round(12 * clip.dropShadow)}px ${Math.round(40 * clip.dropShadow)}px rgba(0,0,0,${(0.7 * clip.dropShadow).toFixed(2)})`;
+  }
+  return out;
 }
 
 export function textEffectStyle(

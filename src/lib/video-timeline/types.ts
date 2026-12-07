@@ -65,6 +65,14 @@ export const filterPresetSchema = z.enum([
   "sepia",
   "dramatic",
   "fade",
+  "cinematic",
+  "noir",
+  "pastel",
+  "neon",
+  "golden",
+  "moody",
+  "retro",
+  "sunset",
 ]);
 export type FilterPreset = z.infer<typeof filterPresetSchema>;
 
@@ -85,6 +93,54 @@ export type TextEffect = z.infer<typeof textEffectSchema>;
 
 export const chromaKeySchema = z.enum(["none", "green", "blue"]);
 export type ChromaKey = z.infer<typeof chromaKeySchema>;
+
+export const maskShapeSchema = z.enum([
+  "none",
+  "circle",
+  "ellipse",
+  "rounded",
+  "star",
+  "heart",
+  "diamond",
+  "triangle",
+]);
+export type MaskShape = z.infer<typeof maskShapeSchema>;
+
+export const shapeTypeSchema = z.enum([
+  "rect",
+  "circle",
+  "triangle",
+  "star",
+  "heart",
+  "diamond",
+  "arrow",
+  "line",
+]);
+export type ShapeType = z.infer<typeof shapeTypeSchema>;
+
+export const blendModeSchema = z.enum([
+  "normal",
+  "multiply",
+  "screen",
+  "overlay",
+  "darken",
+  "lighten",
+  "color-dodge",
+  "difference",
+  "soft-light",
+]);
+export type BlendMode = z.infer<typeof blendModeSchema>;
+
+export const liveEffectSchema = z.enum([
+  "none",
+  "glitch",
+  "vhs",
+  "flash",
+  "strobe",
+  "rgb",
+  "scanlines",
+]);
+export type LiveEffect = z.infer<typeof liveEffectSchema>;
 
 export const keyframeSchema = z.object({
   timeSec: z.number().min(0),
@@ -130,7 +186,7 @@ export const timelineClipSchema = z.object({
   cloudinaryPublicId: z.string().default(""),
   trimInSec: z.number().min(0).default(0),
   trimOutSec: z.number().min(0).default(0),
-  speed: z.number().min(0.5).max(2).default(1),
+  speed: z.number().min(0.25).max(4).default(1),
   volume: z.number().min(0).max(1.5).default(1),
   fadeInSec: z.number().min(0).max(5).default(0),
   fadeOutSec: z.number().min(0).max(5).default(0),
@@ -174,6 +230,30 @@ export const timelineClipSchema = z.object({
   chromaKey: chromaKeySchema.optional(),
   chromaStrength: z.number().min(0).max(1).optional(),
   originalSourceUrl: z.string().optional(),
+
+  // VN-style transform / adjust / mask / effects (all optional)
+  flipH: z.boolean().optional(),
+  flipV: z.boolean().optional(),
+  cropTop: z.number().min(0).max(90).optional(),
+  cropRight: z.number().min(0).max(90).optional(),
+  cropBottom: z.number().min(0).max(90).optional(),
+  cropLeft: z.number().min(0).max(90).optional(),
+  maskShape: maskShapeSchema.optional(),
+  cornerRadius: z.number().min(0).max(400).optional(),
+  borderWidth: z.number().min(0).max(40).optional(),
+  borderColor: z.string().optional(),
+  dropShadow: z.number().min(0).max(1).optional(),
+  blendMode: blendModeSchema.optional(),
+  temperature: z.number().min(-1).max(1).optional(),
+  tint: z.number().min(-1).max(1).optional(),
+  hue: z.number().min(-180).max(180).optional(),
+  sharpen: z.number().min(0).max(1).optional(),
+  vignette: z.number().min(0).max(1).optional(),
+  grain: z.number().min(0).max(1).optional(),
+  liveEffect: liveEffectSchema.optional(),
+  blurFill: z.boolean().optional(),
+  freeze: z.boolean().optional(),
+  shapeType: shapeTypeSchema.optional(),
   fill: z.string().default("#FFFFFF"),
   bgColor: z.string().default(""),
   align: z.enum(["left", "center", "right"]).default("left"),
