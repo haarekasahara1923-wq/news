@@ -5,11 +5,22 @@ export type UploadProgressCallback = (pct: number) => void;
 export function detectMediaKind(
   file: File
 ): "image" | "video" | "audio" | "pdf" | null {
-  if (file.type.startsWith("image/")) return "image";
-  if (file.type.startsWith("video/")) return "video";
-  if (file.type.startsWith("audio/")) return "audio";
-  if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+  const type = (file.type || "").toLowerCase();
+  const name = file.name.toLowerCase();
+  if (type.startsWith("image/")) return "image";
+  if (type.startsWith("video/")) return "video";
+  if (type.startsWith("audio/")) return "audio";
+  if (type === "application/pdf" || name.endsWith(".pdf")) {
     return "pdf";
+  }
+  if (/\.(mp3|wav|m4a|aac|ogg|flac|opus|wma|amr)$/i.test(name)) {
+    return "audio";
+  }
+  if (/\.(mp4|mov|webm|mkv|avi|m4v|3gp)$/i.test(name)) {
+    return "video";
+  }
+  if (/\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(name)) {
+    return "image";
   }
   return null;
 }

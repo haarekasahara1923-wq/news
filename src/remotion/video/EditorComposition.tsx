@@ -65,7 +65,8 @@ function resolveKeyframeValue(
 const ClipVisualInner: React.FC<{
   clip: TimelineClip;
   useProxyMedia: boolean;
-}> = ({ clip, useProxyMedia }) => {
+  trackMuted?: boolean;
+}> = ({ clip, useProxyMedia, trackMuted = false }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const localSec = frame / fps;
@@ -235,7 +236,7 @@ const ClipVisualInner: React.FC<{
           src={mediaUrl}
           startFrom={Math.round(clip.trimInSec * fps)}
           playbackRate={clip.freeze ? 0.0001 : clip.speed}
-          volume={clip.freeze ? 0 : clip.volume}
+          volume={trackMuted || clip.freeze ? 0 : clip.volume}
           style={{
             position: "relative",
             width: "100%",
@@ -406,7 +407,8 @@ function combineEffects(list: EffectState[]): EffectState {
 const ClipVisual: React.FC<{
   clip: TimelineClip;
   useProxyMedia: boolean;
-}> = ({ clip, useProxyMedia }) => {
+  trackMuted?: boolean;
+}> = ({ clip, useProxyMedia, trackMuted = false }) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   const localSec = frame / fps;
@@ -512,7 +514,11 @@ const ClipVisual: React.FC<{
           )}
         </svg>
       )}
-      <ClipVisualInner clip={clip} useProxyMedia={useProxyMedia} />
+      <ClipVisualInner
+        clip={clip}
+        useProxyMedia={useProxyMedia}
+        trackMuted={trackMuted}
+      />
       {live.scanlines && (
         <div
           style={{
@@ -601,7 +607,7 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
         {/* Audio tracks */}
         {audioClips.map((clip) => {
           const track = trackMap.get(clip.trackId);
-          if (track?.muted || !clip.sourceUrl) return null;
+          if (!clip.sourceUrl) return null;
           const duckFactor =
             clip.autoDucking && activeVoice ? 0.35 : 1;
           const localSec = Math.max(0, currentSec - clip.startSec);
@@ -613,6 +619,9 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
             clip.fadeOutSec > 0
               ? Math.min(1, Math.max(0, clip.durationSec - localSec) / clip.fadeOutSec)
               : 1;
+          const effectiveVolume = track?.muted
+            ? 0
+            : clip.volume * duckFactor * fadeInMul * fadeOutMul;
           return (
             <Sequence
               key={clip.id}
@@ -622,7 +631,7 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
               <Audio
                 src={clip.sourceUrl}
                 startFrom={Math.round(clip.trimInSec * fps)}
-                volume={clip.volume * duckFactor * fadeInMul * fadeOutMul}
+                volume={effectiveVolume}
                 playbackRate={clip.speed}
               />
             </Sequence>
@@ -636,7 +645,11 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
             from={Math.round(clip.startSec * fps)}
             durationInFrames={Math.max(1, Math.round(clip.durationSec * fps))}
           >
-            <ClipVisual clip={clip} useProxyMedia={useProxyMedia} />
+            <ClipVisual
+              clip={clip}
+              useProxyMedia={useProxyMedia}
+              trackMuted={!!trackMap.get(clip.trackId)?.muted}
+            />
           </Sequence>
         ))}
 
@@ -647,7 +660,11 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
             from={Math.round(clip.startSec * fps)}
             durationInFrames={Math.max(1, Math.round(clip.durationSec * fps))}
           >
-            <ClipVisual clip={clip} useProxyMedia={useProxyMedia} />
+            <ClipVisual
+              clip={clip}
+              useProxyMedia={useProxyMedia}
+              trackMuted={!!trackMap.get(clip.trackId)?.muted}
+            />
           </Sequence>
         ))}
 

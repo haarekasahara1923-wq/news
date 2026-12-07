@@ -26,6 +26,7 @@ const createVideoProjectSchema = z.object({
   newsId: z.string().uuid().optional(),
   templateId: z.string().max(64).default("V1"),
   ratio: videoRatioSchema.default("9:16"),
+  blank: z.boolean().default(false),
   json: goonjVideoProjectSchema.optional(),
 });
 
@@ -78,7 +79,7 @@ export async function POST(req: Request) {
     }
 
     const db = getDb();
-    const { legacyProjectId, newsId, templateId, ratio } = parsed.data;
+    const { legacyProjectId, newsId, templateId, ratio, blank } = parsed.data;
 
     const [brand] = await db.select().from(brandSettings).limit(1);
     let brandSnapshotId: string | null = null;
@@ -100,7 +101,7 @@ export async function POST(req: Request) {
     }
 
     let projectJson = parsed.data.json;
-    if (!projectJson && legacyProjectId) {
+    if (!projectJson && legacyProjectId && !blank) {
       const [legacyProj] = await db
         .select()
         .from(projects)
@@ -145,6 +146,18 @@ export async function POST(req: Request) {
         channelName: brand?.channelName,
         logoUrl: brand?.logoLightUrl ?? "",
       });
+      if (blank) {
+        projectJson = {
+          ...projectJson,
+          meta: {
+            ...projectJson.meta,
+            title: "Untitled Video",
+            tickerText: "",
+            location: "",
+          },
+          clips: [],
+        };
+      }
     }
 
     projectJson.meta.brandSnapshotId = brandSnapshotId;

@@ -205,10 +205,13 @@ export function TimelineEditorShell({
 
         let record: VideoProjectRecord | undefined = data.videoProjects[0];
         if (!record) {
+          const isBlank =
+            typeof window !== "undefined" &&
+            new URLSearchParams(window.location.search).get("blank") === "1";
           const createRes = await fetch("/api/video-projects", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ legacyProjectId }),
+            body: JSON.stringify({ legacyProjectId, blank: isBlank }),
           });
           if (!createRes.ok) throw new Error("Failed to create timeline project");
           const created = (await createRes.json()) as {
@@ -797,7 +800,7 @@ export function TimelineEditorShell({
         trimInSec: 0,
         trimOutSec: 0,
         speed: 1,
-        volume: isAudio ? 0.25 : 0.9,
+        volume: isAudio ? 0.75 : 0.9,
         fadeInSec: 0.3,
         fadeOutSec: 0.3,
         autoDucking: isAudio,
@@ -832,7 +835,7 @@ export function TimelineEditorShell({
         recomputeProjectDuration({
           ...prev,
           tracks: prev.tracks.map((t) =>
-            t.id === trackId ? { ...t, collapsed: false } : t
+            t.id === trackId ? { ...t, collapsed: false, muted: false } : t
           ),
           clips: [...prev.clips, newClip],
         })
@@ -1310,11 +1313,25 @@ export function TimelineEditorShell({
       {/* Top Bar */}
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2 text-xs">
         <div className="flex items-center gap-2">
-          <Link
-            href={`/editor/${legacyProjectId}`}
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== "undefined" && window.history.length > 1) {
+                router.back();
+              } else {
+                router.push("/admin");
+              }
+            }}
             className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 hover:bg-slate-700"
+            title="Go back to previous page"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
+            Back
+          </button>
+          <Link
+            href={`/editor/${legacyProjectId}`}
+            className="hidden sm:inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 hover:bg-slate-700"
+          >
             Scene Mode
           </Link>
           <span className="hidden sm:inline-flex items-center gap-1 font-semibold text-sky-400">
@@ -1393,19 +1410,21 @@ export function TimelineEditorShell({
             type="button"
             onClick={undo}
             disabled={historyIdx <= 0}
-            className="rounded bg-slate-800 p-1.5 hover:bg-slate-700 disabled:opacity-40"
-            title="Undo (Ctrl+Z)"
+            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1.5 hover:bg-slate-700 disabled:opacity-40"
+            title="Go back one step (Ctrl+Z)"
           >
-            <Undo2 className="h-4 w-4" />
+            <Undo2 className="h-3.5 w-3.5" />
+            <span>Undo</span>
           </button>
           <button
             type="button"
             onClick={redo}
             disabled={historyIdx >= history.length - 1}
-            className="rounded bg-slate-800 p-1.5 hover:bg-slate-700 disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1.5 hover:bg-slate-700 disabled:opacity-40"
             title="Redo (Ctrl+Y)"
           >
-            <Redo2 className="h-4 w-4" />
+            <Redo2 className="h-3.5 w-3.5" />
+            <span>Redo</span>
           </button>
 
           <span className="hidden sm:inline text-slate-400 px-1">
@@ -1583,6 +1602,40 @@ export function TimelineEditorShell({
             >
               Konva Handles: {overlayEditMode ? "ON" : "OFF"}
             </button>
+            {(() => {
+              const musicTrack = project.tracks.find(
+                (t) => t.id === "track-music"
+              );
+              const isMuted = !!musicTrack?.muted;
+              return (
+                <button
+                  type="button"
+                  onClick={() =>
+                    commitProject((prev) => ({
+                      ...prev,
+                      tracks: prev.tracks.map((t) =>
+                        t.id === "track-music"
+                          ? { ...t, muted: !t.muted }
+                          : t
+                      ),
+                    }))
+                  }
+                  className={`inline-flex items-center gap-1 rounded px-2.5 py-1 ${
+                    isMuted
+                      ? "bg-rose-900/60 text-rose-200 ring-1 ring-rose-700"
+                      : "bg-teal-900/60 text-teal-200 ring-1 ring-teal-700"
+                  }`}
+                  title="Toggle background music on/off"
+                >
+                  {isMuted ? (
+                    <VolumeX className="h-3.5 w-3.5" />
+                  ) : (
+                    <Volume2 className="h-3.5 w-3.5" />
+                  )}
+                  Music: {isMuted ? "OFF" : "ON"}
+                </button>
+              );
+            })()}
           </div>
 
           {(statusNote || renderStatus) && (
@@ -1653,7 +1706,7 @@ export function TimelineEditorShell({
             <span>+ Add Music</span>
             <input
               type="file"
-              accept="audio/*"
+              accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.webm"
               disabled={uploading}
               className="sr-only"
               onChange={(e) => {
@@ -1903,7 +1956,9 @@ export function TimelineEditorShell({
                     <span className="truncate">{track.name}</span>
                   </button>
                   <div className="flex items-center gap-1">
-                    {(track.type === "audio-voice" ||
+                    {(track.type === "video" ||
+                      track.type === "overlay" ||
+                      track.type === "audio-voice" ||
                       track.type === "audio-music") && (
                       <button
                         type="button"
@@ -1915,6 +1970,7 @@ export function TimelineEditorShell({
                             ),
                           }))
                         }
+                        title={track.muted ? "Unmute track" : "Mute track"}
                         className="p-0.5 text-slate-400 hover:text-white"
                       >
                         {track.muted ? (

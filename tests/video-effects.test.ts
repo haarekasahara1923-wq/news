@@ -11,6 +11,7 @@ import {
   transitionEffect,
 } from "@/lib/video-timeline/effects";
 import { makeClip, parseSrt } from "@/lib/video-timeline/clip-tools";
+import { detectMediaKind } from "@/lib/upload-client";
 import { removeBackgroundPixels } from "@/lib/video-timeline/bg-remove";
 import { goonjVideoProjectSchema } from "@/lib/video-timeline/types";
 import { buildStarterVideoProject } from "@/lib/video-timeline/presets";
@@ -156,5 +157,16 @@ describe("VN-style tools (SRT, speed, shapes, live FX)", () => {
     expect(mediaBoxStyle(clip).clipPath).toContain("polygon(");
     expect(liveEffectState("vhs", 1, 30).scanlines).toBe(true);
     expect(liveEffectState("strobe", 0.05, 1).opacityMul).toBe(1);
+  });
+
+  it("detects audio, video, and image files even when MIME type is missing", () => {
+    const mp3 = new File(["x"], "bgm.mp3", { type: "" });
+    const m4a = new File(["x"], "voice.M4A", { type: "application/octet-stream" });
+    const mp4 = new File(["x"], "clip.mp4", { type: "" });
+    const png = new File(["x"], "thumb.png", { type: "" });
+    expect(detectMediaKind(mp3)).toBe("audio");
+    expect(detectMediaKind(m4a)).toBe("audio");
+    expect(detectMediaKind(mp4)).toBe("video");
+    expect(detectMediaKind(png)).toBe("image");
   });
 });

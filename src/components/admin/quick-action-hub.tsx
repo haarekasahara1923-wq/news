@@ -27,7 +27,7 @@ export function QuickActionHub({
 
   const openEditorMode = async (mode: "design" | "timeline") => {
     setError(null);
-    if (latestProjectId) {
+    if (latestProjectId && mode === "design") {
       router.push(`/editor/${latestProjectId}/${mode}`);
       return;
     }
@@ -52,7 +52,11 @@ export function QuickActionHub({
       if (!res.ok || !targetId) {
         throw new Error(data.error || "Unable to open studio");
       }
-      router.push(`/editor/${targetId}/${mode}`);
+      router.push(
+        mode === "timeline"
+          ? `/editor/${targetId}/timeline?blank=1`
+          : `/editor/${targetId}/${mode}`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to open editor");
       setLaunching(null);
