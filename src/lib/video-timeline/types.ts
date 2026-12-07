@@ -26,7 +26,20 @@ export const clipKindSchema = z.enum([
 ]);
 export type ClipKind = z.infer<typeof clipKindSchema>;
 
-export const transitionKindSchema = z.enum(["none", "fade", "slide", "zoom", "wipe"]);
+export const transitionKindSchema = z.enum([
+  "none",
+  "fade",
+  "slide",
+  "slide-right",
+  "slide-up",
+  "slide-down",
+  "zoom",
+  "zoom-out",
+  "wipe",
+  "blur",
+  "spin",
+  "flip",
+]);
 export type TransitionKind = z.infer<typeof transitionKindSchema>;
 
 export const textAnimationSchema = z.enum([
@@ -35,8 +48,43 @@ export const textAnimationSchema = z.enum([
   "slide",
   "typewriter",
   "pop",
+  "bounce",
+  "zoom",
+  "blur",
+  "rise",
 ]);
 export type TextAnimation = z.infer<typeof textAnimationSchema>;
+
+export const filterPresetSchema = z.enum([
+  "none",
+  "vivid",
+  "warm",
+  "cool",
+  "vintage",
+  "bw",
+  "sepia",
+  "dramatic",
+  "fade",
+]);
+export type FilterPreset = z.infer<typeof filterPresetSchema>;
+
+export const clipMotionSchema = z.enum([
+  "none",
+  "zoom-in",
+  "zoom-out",
+  "pan-left",
+  "pan-right",
+  "pulse",
+  "shake",
+  "float",
+]);
+export type ClipMotion = z.infer<typeof clipMotionSchema>;
+
+export const textEffectSchema = z.enum(["none", "shadow", "glow", "outline"]);
+export type TextEffect = z.infer<typeof textEffectSchema>;
+
+export const chromaKeySchema = z.enum(["none", "green", "blue"]);
+export type ChromaKey = z.infer<typeof chromaKeySchema>;
 
 export const keyframeSchema = z.object({
   timeSec: z.number().min(0),
@@ -113,6 +161,19 @@ export const timelineClipSchema = z.object({
   fontWeight: z.enum(["400", "600", "700", "800"]).optional(),
   fontStyle: z.enum(["normal", "italic"]).optional(),
   textDecoration: z.enum(["", "underline"]).optional(),
+  textEffect: textEffectSchema.optional(),
+
+  // Effects, motion & background removal (all optional for old projects)
+  transitionDurSec: z.number().min(0.1).max(2).optional(),
+  filterPreset: filterPresetSchema.optional(),
+  brightness: z.number().min(0.2).max(2).optional(),
+  contrast: z.number().min(0.2).max(2).optional(),
+  saturation: z.number().min(0).max(3).optional(),
+  effectBlur: z.number().min(0).max(20).optional(),
+  motion: clipMotionSchema.optional(),
+  chromaKey: chromaKeySchema.optional(),
+  chromaStrength: z.number().min(0).max(1).optional(),
+  originalSourceUrl: z.string().optional(),
   fill: z.string().default("#FFFFFF"),
   bgColor: z.string().default(""),
   align: z.enum(["left", "center", "right"]).default("left"),
@@ -132,6 +193,7 @@ export const goonjVideoProjectSchema = z.object({
     fps: z.literal(30).default(30),
     durationSec: z.number().min(1).max(600).default(15),
     background: z.string().default("#090D16"),
+    backgroundImage: z.string().optional(),
     brandSnapshotId: z.string().nullable().optional(),
     newsId: z.string().nullable().optional(),
     templateId: z.string().default("V1"),

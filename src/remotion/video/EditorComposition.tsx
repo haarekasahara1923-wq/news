@@ -14,6 +14,16 @@ import type {
   GoonjVideoProject,
   TimelineClip,
 } from "../../lib/video-timeline/types";
+import {
+  chromaKeyMatrix,
+  clipFilterCss,
+  identityEffect,
+  motionEffect,
+  textAnimationEffect,
+  textEffectStyle,
+  transitionEffect,
+  type EffectState,
+} from "../../lib/video-timeline/effects";
 
 export interface EditorCompositionProps {
   project: GoonjVideoProject;
@@ -48,7 +58,7 @@ function resolveKeyframeValue(
   return fallback;
 }
 
-const ClipVisual: React.FC<{
+const ClipVisualInner: React.FC<{
   clip: TimelineClip;
   useProxyMedia: boolean;
 }> = ({ clip, useProxyMedia }) => {
@@ -81,13 +91,6 @@ const ClipVisual: React.FC<{
       [1, 0],
       { extrapolateLeft: "clamp" }
     );
-  }
-
-  let slideX = 0;
-  if (clip.transitionIn === "slide" || clip.textAnimation === "slide") {
-    slideX = interpolate(localSec, [0, 0.35], [-40, 0], {
-      extrapolateRight: "clamp",
-    });
   }
 
   const mediaUrl =
@@ -171,7 +174,7 @@ const ClipVisual: React.FC<{
       <div
         style={{
           position: "absolute",
-          left: x + slideX,
+          left: x,
           top: y,
           width: clip.transform.width,
           height: clip.transform.height,
@@ -209,7 +212,7 @@ const ClipVisual: React.FC<{
       <div
         style={{
           position: "absolute",
-          left: x + slideX,
+          left: x,
           top: y,
           width: clip.transform.width,
           minHeight: clip.transform.height,
@@ -231,6 +234,7 @@ const ClipVisual: React.FC<{
             fontFamily: `"${clip.fontFamily || "Noto Sans Devanagari"}", "Noto Sans Devanagari", sans-serif`,
             fontStyle: clip.fontStyle === "italic" ? "italic" : "normal",
             textDecoration: clip.textDecoration === "underline" ? "underline" : "none",
+            ...textEffectStyle(clip.textEffect, clip.fill),
           }}
         />
       </div>
@@ -256,6 +260,119 @@ const ClipVisual: React.FC<{
   }
 
   return null;
+};
+
+function combineEffects(list: EffectState[]): EffectState {
+  const out = identityEffect();
+  for (const e of list) {
+    out.opacity *= e.opacity;
+    out.tx += e.tx;
+    out.ty += e.ty;
+    out.scale *= e.scale;
+    out.rotate += e.rotate;
+    out.rotateY += e.rotateY;
+    out.blur += e.blur;
+    out.reveal = Math.min(out.reveal, e.reveal);
+  }
+  return out;
+}
+
+/**
+ * Wraps a clip with transitions (in/out), motion, text entrance animation,
+ * colour filters / effects and optional chroma-key background removal.
+ */
+const ClipVisual: React.FC<{
+  clip: TimelineClip;
+  useProxyMedia: boolean;
+}> = ({ clip, useProxyMedia }) => {
+  const frame = useCurrentFrame();
+  const { fps, width, height } = useVideoConfig();
+  const localSec = frame / fps;
+
+  // Backdrop-filter based blur boxes must not sit inside a filtered/faded group.
+  if (clip.kind === "blur") {
+    return <ClipVisualInner clip={clip} useProxyMedia={useProxyMedia} />;
+  }
+
+  const size = { width, height };
+  const tDur = clip.transitionDurSec ?? 0.5;
+  const inP =
+    clip.transitionIn && clip.transitionIn !== "none"
+      ? Math.min(1, localSec / tDur)
+      : 1;
+  const outP =
+    clip.transitionOut && clip.transitionOut !== "none"
+      ? Math.min(1, Math.max(0, clip.durationSec - localSec) / tDur)
+      : 1;
+  const isTextual = clip.kind === "text" || clip.kind === "badge";
+
+  const fx = combineEffects([
+    transitionEffect(clip.transitionIn, inP, size),
+    transitionEffect(clip.transitionOut, outP, size),
+    motionEffect(clip.motion, localSec, clip.durationSec, size),
+    isTextual ? textAnimationEffect(clip.textAnimation, localSec) : identityEffect(),
+  ]);
+
+  const keyId = `ck-${clip.id}`;
+  const useKey =
+    (clip.kind === "image" || clip.kind === "video") &&
+    !!clip.chromaKey &&
+    clip.chromaKey !== "none";
+  const filters = [
+    useKey ? `url(#${keyId})` : "",
+    clipFilterCss(clip),
+    fx.blur > 0 ? `blur(${fx.blur}px)` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const t = clip.transform;
+  const transformCss = [
+    `translate(${fx.tx}px, ${fx.ty}px)`,
+    fx.rotateY ? `perspective(1200px) rotateY(${fx.rotateY}deg)` : "",
+    `scale(${fx.scale})`,
+    fx.rotate ? `rotate(${fx.rotate}deg)` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const clipPath =
+    fx.reveal < 1
+      ? `inset(${Math.max(0, t.y)}px ${Math.max(
+          0,
+          width - (t.x + t.width) + (1 - fx.reveal) * t.width
+        )}px ${Math.max(0, height - (t.y + t.height))}px ${Math.max(0, t.x)}px)`
+      : undefined;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        pointerEvents: "none",
+        opacity: fx.opacity,
+        transform: transformCss,
+        transformOrigin: `${t.x + t.width / 2}px ${t.y + t.height / 2}px`,
+        filter: filters || undefined,
+        clipPath,
+      }}
+    >
+      {useKey && (
+        <svg width="0" height="0" style={{ position: "absolute" }}>
+          <filter id={keyId} colorInterpolationFilters="sRGB">
+            <feColorMatrix
+              type="matrix"
+              values={chromaKeyMatrix(
+                clip.chromaKey === "blue" ? "blue" : "green",
+                clip.chromaStrength ?? 0.5
+              )}
+            />
+          </filter>
+        </svg>
+      )}
+      <ClipVisualInner clip={clip} useProxyMedia={useProxyMedia} />
+    </div>
+  );
 };
 
 export const EditorComposition: React.FC<EditorCompositionProps> = ({
@@ -316,6 +433,18 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
             '"Noto Sans Devanagari", "Mukta", "Hind", system-ui, sans-serif',
         }}
       >
+        {project.meta.backgroundImage && (
+          <Img
+            src={project.meta.backgroundImage}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+            }}
+          />
+        )}
         {/* Audio tracks */}
         {audioClips.map((clip) => {
           const track = trackMap.get(clip.trackId);
@@ -406,6 +535,7 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
                 fontStyle: activeSub.fontStyle === "italic" ? "italic" : "normal",
                 textDecoration:
                   activeSub.textDecoration === "underline" ? "underline" : "none",
+                ...textEffectStyle(activeSub.textEffect, activeSub.fill || "#FFFFFF"),
               }}
             />
           </div>

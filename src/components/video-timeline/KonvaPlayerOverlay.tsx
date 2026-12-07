@@ -12,7 +12,7 @@ interface KonvaPlayerOverlayProps {
   displayHeight: number;
   clips: TimelineClip[];
   selectedClipId: string | null;
-  onSelectClip: (id: string | null) => void;
+  onSelectClip: (id: string | null, openSettings?: boolean) => void;
   onUpdateClipTransform: (
     id: string,
     transform: Partial<TimelineClip["transform"]>
@@ -73,6 +73,13 @@ export default function KonvaPlayerOverlay({
         <Layer>
           {clips.map((clip) => {
             const isSel = clip.id === selectedClipId;
+            const isBase =
+              (clip.kind === "video" || clip.kind === "image") &&
+              clip.trackId !== "track-overlay";
+            const setCursor = (c: string) => {
+              const container = stageRef.current?.container();
+              if (container) container.style.cursor = c;
+            };
             return (
               <Rect
                 key={clip.id}
@@ -82,13 +89,27 @@ export default function KonvaPlayerOverlay({
                 width={clip.transform.width}
                 height={clip.transform.height}
                 rotation={clip.transform.rotation}
-                draggable={!clip.locked}
-                stroke={isSel ? "#38BDF8" : "rgba(255,255,255,0.22)"}
+                // Base media is only draggable once selected so a stray drag
+                // never moves the full-frame video by accident.
+                draggable={!clip.locked && (isSel || !isBase)}
+                stroke={
+                  isSel
+                    ? "#38BDF8"
+                    : isBase
+                    ? "rgba(0,0,0,0)"
+                    : "rgba(255,255,255,0.22)"
+                }
                 strokeWidth={isSel ? 3 : 1}
-                dash={isSel ? undefined : [6, 4]}
-                fill="rgba(56, 189, 248, 0.04)"
+                dash={isSel || isBase ? undefined : [6, 4]}
+                fill={isBase ? "rgba(0,0,0,0)" : "rgba(56, 189, 248, 0.04)"}
+                onMouseEnter={() =>
+                  setCursor(isSel || !isBase ? "move" : "pointer")
+                }
+                onMouseLeave={() => setCursor("default")}
                 onClick={() => onSelectClip(clip.id)}
                 onTap={() => onSelectClip(clip.id)}
+                onDblClick={() => onSelectClip(clip.id, true)}
+                onDblTap={() => onSelectClip(clip.id, true)}
                 onDragEnd={(e) => {
                   onUpdateClipTransform(clip.id, {
                     x: Math.round(e.target.x()),

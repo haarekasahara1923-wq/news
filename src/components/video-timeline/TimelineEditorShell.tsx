@@ -15,9 +15,11 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronRight,
+  Clock,
   Copy,
   Eye,
   EyeOff,
+  FilePlus2,
   Film,
   Image as ImageIcon,
   Layers,
@@ -48,6 +50,7 @@ import {
   type TimelineClip,
   type TransitionKind,
   type TextAnimation,
+  type TextEffect,
   type VideoRatio,
   getVideoDimensions,
   goonjVideoProjectSchema,
@@ -63,15 +66,37 @@ import {
 } from "@/lib/video-timeline/ops";
 import {
   VIDEO_TEMPLATE_PRESETS,
+  buildStarterVideoProject,
   reframeVideoProject,
 } from "@/lib/video-timeline/presets";
 import { uploadFileToCloudinary } from "@/lib/upload-client";
+import { removeBackgroundFromUrl } from "@/lib/video-timeline/bg-remove";
+import {
+  TEXT_ANIMATION_OPTIONS,
+  TEXT_EFFECT_OPTIONS,
+} from "@/lib/video-timeline/effects";
+import { ClipEffectsPanel } from "./ClipEffectsPanel";
+import {
+  NewVideoModal,
+  ProjectPanel,
+  RecentVideosModal,
+  type RecentVideoRow,
+} from "./ProjectPanels";
 
 const KonvaPlayerOverlay = dynamic(() => import("./KonvaPlayerOverlay"), {
   ssr: false,
 });
 
 const MAX_HISTORY = 60;
+
+type CtxAction = "edit" | "split" | "duplicate" | "delete" | "delete-ripple";
+const CTX_ITEMS: Array<{ action: CtxAction; label: string }> = [
+  { action: "edit", label: "Edit settings" },
+  { action: "split", label: "Split at playhead (S)" },
+  { action: "duplicate", label: "Duplicate (Ctrl+D)" },
+  { action: "delete", label: "Delete (Del)" },
+  { action: "delete-ripple", label: "Delete & close gap" },
+];
 
 interface VideoProjectRecord {
   id: string;
@@ -115,6 +140,16 @@ export function TimelineEditorShell({
     Array<{ id: string; title: string; kind: string; mediaUrl: string }>
   >([]);
   const [textFocusTick, setTextFocusTick] = useState(0);
+  const [showRecent, setShowRecent] = useState(false);
+  const [showNewVideo, setShowNewVideo] = useState(false);
+  const [creatingVideo, setCreatingVideo] = useState(false);
+  const [bgTolerance, setBgTolerance] = useState(0.18);
+  const [bgBusy, setBgBusy] = useState(false);
+  const [ctxMenu, setCtxMenu] = useState<{
+    x: number;
+    y: number;
+    clipId: string;
+  } | null>(null);
 
   const playerRef = useRef<PlayerRef | null>(null);
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -124,6 +159,7 @@ export function TimelineEditorShell({
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const projectRef = useRef<GoonjVideoProject | null>(null);
   const historyRef = useRef<GoonjVideoProject[]>([]);
+  const dragMovedRef = useRef(false);
   const historyIdxRef = useRef<number>(0);
 
   useEffect(() => {
@@ -308,6 +344,223 @@ export function TimelineEditorShell({
   );
 
   useEffect(() => {
+    if (videoProjectId) {
+      try {
+        window.localStorage.setItem("goonj:lastVideoProjectId", videoProjectId);
+      } catch {
+        /* storage unavailable */
+      }
+    }
+  }, [videoProjectId]);
+
+  const selectClip = useCallback(
+    (id: string | null, focusText = false, openSheet = true) => {
+      setSelectedClipId(id);
+      if (id && openSheet && typeof window !== "undefined" && window.innerWidth < 1024) {
+        setMobileSheetOpen(true);
+      }
+      if (id && focusText) setTextFocusTick((t) => t + 1);
+    },
+    []
+  );
+
+  const flushSave = useCallback(async () => {
+    if (autosaveTimerRef.current) {
+      clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+      if (projectRef.current) await saveToServer(projectRef.current, false);
+    }
+  }, [saveToServer]);
+
+  const switchToRecord = useCallback(
+    async (record: { id: string; json: Record<string, unknown> }) => {
+      try {
+        await flushSave();
+        const raw = goonjVideoProjectSchema.parse(record.json);
+        const parsed = {
+          ...raw,
+          tracks: raw.tracks.map((t) => ({ ...t, collapsed: false })),
+        };
+        projectRef.current = parsed;
+        historyRef.current = [parsed];
+        historyIdxRef.current = 0;
+        setVideoProjectId(record.id);
+        setProject(parsed);
+        setHistory([parsed]);
+        setHistoryIdx(0);
+        setSelectedClipId(null);
+        setSavingState("idle");
+        seekToSec(0);
+        setStatusNote(`Opened "${parsed.meta.title}"`);
+      } catch (err) {
+        setStatusNote(
+          err instanceof Error ? `Could not open video: ${err.message}` : "Could not open video"
+        );
+      }
+    },
+    [flushSave, seekToSec]
+  );
+
+  const createNewVideo = useCallback(
+    async (opts: {
+      title: string;
+      ratio: VideoRatio;
+      templateId: string;
+      blank: boolean;
+    }) => {
+      setCreatingVideo(true);
+      try {
+        await flushSave();
+        const cur = projectRef.current;
+        const base = buildStarterVideoProject({
+          templateId: opts.templateId,
+          ratio: opts.ratio,
+          title: opts.title,
+          channelName: cur?.meta.channelName,
+          logoUrl: cur?.meta.logoUrl,
+        });
+        const json: GoonjVideoProject = opts.blank
+          ? {
+              ...base,
+              meta: {
+                ...base.meta,
+                title: opts.title,
+                tickerText: "",
+                location: "",
+              },
+              clips: [],
+            }
+          : { ...base, meta: { ...base.meta, title: opts.title } };
+        const res = await fetch("/api/video-projects", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            templateId: opts.templateId,
+            ratio: opts.ratio,
+            json,
+          }),
+        });
+        if (!res.ok) throw new Error("Could not create the new video");
+        const data = (await res.json()) as { videoProject: VideoProjectRecord };
+        await switchToRecord(data.videoProject);
+        setShowNewVideo(false);
+        setStatusNote(
+          opts.blank
+            ? "New blank video ready — import a video or photo to begin"
+            : "New template video created"
+        );
+      } catch (err) {
+        setStatusNote(err instanceof Error ? err.message : "Create failed");
+      } finally {
+        setCreatingVideo(false);
+      }
+    },
+    [flushSave, switchToRecord]
+  );
+
+  const handleRemoveBackground = useCallback(
+    async (clip: TimelineClip | null) => {
+      if (!clip || clip.kind !== "image") return;
+      setBgBusy(true);
+      setStatusNote("Removing background...");
+      try {
+        const src = clip.originalSourceUrl ?? clip.sourceUrl;
+        const blob = await removeBackgroundFromUrl(src, bgTolerance);
+        const file = new File([blob], `cutout-${Date.now()}.png`, {
+          type: "image/png",
+        });
+        const res = await uploadFileToCloudinary({ file });
+        updateClip(clip.id, {
+          originalSourceUrl: src,
+          sourceUrl: res.secureUrl,
+          proxyUrl: res.secureUrl,
+          cloudinaryPublicId: res.publicId,
+        });
+        setStatusNote("Background removed — use Restore original to undo");
+      } catch (err) {
+        setStatusNote(
+          err instanceof Error ? err.message : "Background removal failed"
+        );
+      } finally {
+        setBgBusy(false);
+      }
+    },
+    [bgTolerance, updateClip]
+  );
+
+  const patchMeta = useCallback(
+    (patch: Partial<GoonjVideoProject["meta"]>) => {
+      commitProject((prev) => ({ ...prev, meta: { ...prev.meta, ...patch } }));
+    },
+    [commitProject]
+  );
+
+  const handleBackgroundFile = useCallback(
+    async (file: File) => {
+      setUploading(true);
+      setStatusNote("Uploading background image...");
+      try {
+        const res = await uploadFileToCloudinary({ file });
+        if (res.kind !== "image") throw new Error("Please choose an image file");
+        patchMeta({ backgroundImage: res.secureUrl });
+        setStatusNote("Background image set");
+      } catch (err) {
+        setStatusNote(err instanceof Error ? err.message : "Upload failed");
+      } finally {
+        setUploading(false);
+      }
+    },
+    [patchMeta]
+  );
+
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const close = () => setCtxMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [ctxMenu]);
+
+  const runCtxAction = (action: CtxAction) => {
+    if (!ctxMenu) return;
+    const id = ctxMenu.clipId;
+    if (action === "edit") selectClip(id, true);
+    else if (action === "split")
+      commitProject((prev) => splitClipAtTime(prev, id, currentSec));
+    else if (action === "duplicate")
+      commitProject((prev) => duplicateClip(prev, id));
+    else {
+      commitProject((prev) => deleteClip(prev, id, action === "delete-ripple"));
+      setSelectedClipId(null);
+    }
+    setCtxMenu(null);
+  };
+
+  const timelineReady = !!project;
+  useEffect(() => {
+    const el = timelineScrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        setPxPerSec((z) =>
+          Math.min(100, Math.max(16, Math.round(z - e.deltaY * 0.05)))
+        );
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [timelineReady]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       const isInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
@@ -339,6 +592,40 @@ export function TimelineEditorShell({
       }
 
       if (isInput) return;
+
+      const total = projectRef.current?.meta.durationSec ?? 0;
+      if (key === "arrowleft" || key === "arrowright") {
+        e.preventDefault();
+        const dir = key === "arrowleft" ? -1 : 1;
+        seekToSec(
+          Math.min(total, Math.max(0, currentSec + dir * (e.shiftKey ? 1 : 1 / 30)))
+        );
+        return;
+      }
+      if (key === "home") {
+        e.preventDefault();
+        seekToSec(0);
+        return;
+      }
+      if (key === "end") {
+        e.preventDefault();
+        seekToSec(total);
+        return;
+      }
+      if (key === "escape") {
+        setSelectedClipId(null);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key === "d" && selectedClipId) {
+        e.preventDefault();
+        commitProject((prev) => duplicateClip(prev, selectedClipId));
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key === "s") {
+        e.preventDefault();
+        if (projectRef.current) saveToServer(projectRef.current, true);
+        return;
+      }
 
       if (e.code === "Space" || key === "k") {
         e.preventDefault();
@@ -379,6 +666,7 @@ export function TimelineEditorShell({
     updateClip,
     undo,
     redo,
+    saveToServer,
   ]);
 
   const handleUploadMedia = async (file: File) => {
@@ -882,15 +1170,45 @@ export function TimelineEditorShell({
   const previewW = Math.round(dims.width * previewScale);
   const previewH = Math.round(dims.height * previewScale);
 
-  const activeOverlayClips = project.clips.filter(
-    (c) =>
-      (c.kind === "text" ||
-        c.kind === "badge" ||
-        c.kind === "blur" ||
-        c.trackId === "track-overlay") &&
-      !c.hidden &&
-      currentSec >= c.startSec &&
-      currentSec <= c.startSec + c.durationSec
+  const hasMedia = project.clips.some(
+    (c) => c.kind === "video" || c.kind === "image"
+  );
+  const trackHiddenMap = new Map(project.tracks.map((t) => [t.id, t.hidden]));
+  const activeOverlayClips = project.clips
+    .filter(
+      (c) =>
+        (c.kind === "text" ||
+          c.kind === "badge" ||
+          c.kind === "blur" ||
+          c.kind === "video" ||
+          c.kind === "image" ||
+          c.trackId === "track-overlay") &&
+        c.kind !== "audio" &&
+        !c.hidden &&
+        !trackHiddenMap.get(c.trackId) &&
+        currentSec >= c.startSec &&
+        currentSec <= c.startSec + c.durationSec
+    )
+    .sort((a, b) => {
+      const rank = (c: TimelineClip) =>
+        (c.kind === "video" || c.kind === "image") &&
+        c.trackId !== "track-overlay"
+          ? 0
+          : 1;
+      return rank(a) - rank(b);
+    });
+
+  const projectPanel = (
+    <ProjectPanel
+      title={project.meta.title}
+      background={project.meta.background}
+      backgroundImage={project.meta.backgroundImage}
+      uploading={uploading}
+      onTitleChange={(v) => patchMeta({ title: v })}
+      onBackgroundChange={(v) => patchMeta({ background: v })}
+      onBackgroundImageChange={(v) => patchMeta({ backgroundImage: v })}
+      onPickBackgroundFile={handleBackgroundFile}
+    />
   );
 
   const snapCandidates = [
@@ -954,9 +1272,34 @@ export function TimelineEditorShell({
             <option value="16:9">16:9 YouTube</option>
             <option value="1:1">1:1 Square</option>
           </select>
+          <input
+            value={project.meta.title}
+            onChange={(e) => patchMeta({ title: e.target.value })}
+            placeholder="Video name"
+            aria-label="Video name"
+            className="hidden w-40 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white sm:block"
+          />
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowNewVideo(true)}
+            className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2.5 py-1.5 font-semibold text-white hover:bg-emerald-600"
+            title="Start a new video"
+          >
+            <FilePlus2 className="h-3.5 w-3.5" />
+            New Video
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowRecent(true)}
+            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 hover:bg-slate-700"
+            title="Open last edited / recent videos"
+          >
+            <Clock className="h-3.5 w-3.5 text-sky-400" />
+            Recent
+          </button>
           <button
             type="button"
             onClick={undo}
@@ -1038,6 +1381,52 @@ export function TimelineEditorShell({
       {/* Upper Stage: Remotion Player + Konva Overlay | Desktop Inspector */}
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
         <div className="relative flex flex-col items-center justify-center bg-slate-950 p-3 lg:col-span-8">
+          {!hasMedia && (
+            <div className="mb-3 w-full max-w-xl space-y-2 rounded-xl border border-dashed border-sky-700 bg-sky-950/20 p-4 text-center text-xs">
+              <p className="text-sm font-semibold text-sky-300">
+                Start your video
+              </p>
+              <p className="text-slate-400">
+                Import a video or photo to begin, or open something you edited
+                earlier.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <label className="relative inline-flex h-9 cursor-pointer items-center gap-1.5 rounded bg-emerald-600 px-3 font-semibold text-white hover:bg-emerald-500">
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>
+                    {uploading ? `Uploading ${uploadProgress}%` : "Import Video / Photo"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*,video/*"
+                    disabled={uploading}
+                    className="sr-only"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleUploadMedia(f);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowRecent(true)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded bg-slate-800 px-3 hover:bg-slate-700"
+                >
+                  <Clock className="h-3.5 w-3.5 text-sky-400" />
+                  Open last edited
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowNewVideo(true)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded bg-slate-800 px-3 hover:bg-slate-700"
+                >
+                  <FilePlus2 className="h-3.5 w-3.5 text-emerald-400" />
+                  New Video
+                </button>
+              </div>
+            </div>
+          )}
           <div
             className="relative overflow-hidden rounded-lg shadow-2xl ring-1 ring-slate-800"
             style={{ width: previewW, height: previewH }}
@@ -1065,7 +1454,7 @@ export function TimelineEditorShell({
                 displayHeight={previewH}
                 clips={activeOverlayClips}
                 selectedClipId={selectedClipId}
-                onSelectClip={setSelectedClipId}
+                onSelectClip={(id, focusText) => selectClip(id, !!focusText)}
                 onUpdateClipTransform={(id, t) => {
                   const target = project.clips.find((c) => c.id === id);
                   if (!target) return;
@@ -1120,6 +1509,11 @@ export function TimelineEditorShell({
             clip={selectedClip}
             currentSec={currentSec}
             textFocusTick={textFocusTick}
+            bgTolerance={bgTolerance}
+            onBgToleranceChange={setBgTolerance}
+            onRemoveBackground={() => handleRemoveBackground(selectedClip)}
+            bgBusy={bgBusy}
+            projectPanel={projectPanel}
             onUpdate={(patch) =>
               selectedClip && updateClip(selectedClip.id, patch)
             }
@@ -1318,11 +1712,23 @@ export function TimelineEditorShell({
         >
           {/* Ruler */}
           <div
-            className="sticky top-0 z-20 flex h-7 border-b border-slate-800 bg-slate-900 cursor-pointer"
-            onClick={(e) => {
-              const rect = e.currentTarget.getBoundingClientRect();
-              const x = e.clientX - rect.left - 144;
-              if (x >= 0) seekToSec(x / pxPerSec);
+            className="touch-none sticky top-0 z-20 flex h-7 border-b border-slate-800 bg-slate-900 cursor-pointer"
+            onPointerDown={(e) => {
+              const el = e.currentTarget;
+              el.setPointerCapture(e.pointerId);
+              const seekFrom = (clientX: number) => {
+                const rect = el.getBoundingClientRect();
+                const x = clientX - rect.left - 144;
+                seekToSec(Math.max(0, x / pxPerSec));
+              };
+              seekFrom(e.clientX);
+              const onMove = (ev: PointerEvent) => seekFrom(ev.clientX);
+              const onUp = () => {
+                el.removeEventListener("pointermove", onMove);
+                el.removeEventListener("pointerup", onUp);
+              };
+              el.addEventListener("pointermove", onMove);
+              el.addEventListener("pointerup", onUp);
             }}
           >
             <div className="sticky left-0 z-30 w-36 shrink-0 border-r border-slate-800 bg-slate-900 px-2 py-1 text-[11px] font-semibold text-slate-400">
@@ -1450,10 +1856,10 @@ export function TimelineEditorShell({
                 {/* Track Clips Lane */}
                 <div
                   onClick={(e) => {
-                    if (
-                      track.id === "track-overlay" &&
-                      e.target === e.currentTarget
-                    ) {
+                    if (e.target !== e.currentTarget) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    seekToSec(Math.max(0, (e.clientX - rect.left) / pxPerSec));
+                    if (track.id === "track-overlay") {
                       setOverlayTab("image");
                       setShowOverlayModal(true);
                     }
@@ -1486,8 +1892,22 @@ export function TimelineEditorShell({
                         <div
                           key={clip.id}
                           style={{ left: leftPx, width: widthPx }}
-                          onClick={() => setSelectedClipId(clip.id)}
+                          onClick={() =>
+                            selectClip(clip.id, false, !dragMovedRef.current)
+                          }
+                          onDoubleClick={() => selectClip(clip.id, true)}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            selectClip(clip.id, false, false);
+                            setCtxMenu({
+                              x: e.clientX,
+                              y: e.clientY,
+                              clipId: clip.id,
+                            });
+                          }}
                           onPointerDown={(e) => {
+                            dragMovedRef.current = false;
+                            if (e.button !== 0) return;
                             if (track.locked || clip.locked) return;
                             const startX = e.clientX;
                             const origStart = clip.startSec;
@@ -1495,6 +1915,9 @@ export function TimelineEditorShell({
                             el.setPointerCapture(e.pointerId);
 
                             const onMove = (ev: PointerEvent) => {
+                              if (Math.abs(ev.clientX - startX) > 3) {
+                                dragMovedRef.current = true;
+                              }
                               const rawStart = Math.max(
                                 0,
                                 origStart + (ev.clientX - startX) / pxPerSec
@@ -1633,6 +2056,14 @@ export function TimelineEditorShell({
         </div>
       </div>
 
+      <div className="hidden border-t border-slate-800 bg-slate-900 px-3 py-1 text-[10px] text-slate-500 lg:block">
+        Mouse: click = select &amp; open settings • double-click = edit text •
+        right-click = menu • drag clip = move • drag clip edges = trim • drag
+        ruler = scrub • Ctrl+wheel = zoom. Keys: Space play • S split • Del
+        delete • Ctrl+D duplicate • Ctrl+Z / Ctrl+Y undo / redo • ← / → frame
+        (Shift = 1s) • Home / End
+      </div>
+
       {/* Mobile Bottom Sheet Inspector */}
       {mobileSheetOpen && (
         <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/60 lg:hidden">
@@ -1651,6 +2082,11 @@ export function TimelineEditorShell({
               clip={selectedClip}
               currentSec={currentSec}
               textFocusTick={textFocusTick}
+              bgTolerance={bgTolerance}
+              onBgToleranceChange={setBgTolerance}
+              onRemoveBackground={() => handleRemoveBackground(selectedClip)}
+              bgBusy={bgBusy}
+              projectPanel={projectPanel}
               onUpdate={(patch) =>
                 selectedClip && updateClip(selectedClip.id, patch)
               }
@@ -1676,6 +2112,45 @@ export function TimelineEditorShell({
           </div>
         </div>
       )}
+      {ctxMenu && (
+        <div
+          className="fixed z-[70] min-w-[170px] overflow-hidden rounded-lg border border-slate-700 bg-slate-900 py-1 text-xs shadow-2xl"
+          style={{
+            left: Math.min(ctxMenu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 190),
+            top: Math.min(ctxMenu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - 190),
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {CTX_ITEMS.map((item) => (
+            <button
+              key={item.action}
+              type="button"
+              onClick={() => runCtxAction(item.action)}
+              className="block w-full px-3 py-1.5 text-left hover:bg-slate-800"
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <RecentVideosModal
+        open={showRecent}
+        currentId={videoProjectId}
+        onClose={() => setShowRecent(false)}
+        onOpen={async (row: RecentVideoRow) => {
+          await switchToRecord(row);
+          setShowRecent(false);
+        }}
+      />
+      <NewVideoModal
+        open={showNewVideo}
+        creating={creatingVideo}
+        defaultRatio={project.meta.ratio}
+        onClose={() => setShowNewVideo(false)}
+        onCreate={createNewVideo}
+      />
+
       {/* Overlay Gallery Picker Modal */}
       {showOverlayModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
@@ -1793,6 +2268,11 @@ function ClipInspector({
   onDuplicate,
   onDelete,
   textFocusTick,
+  bgTolerance,
+  onBgToleranceChange,
+  onRemoveBackground,
+  bgBusy,
+  projectPanel,
 }: {
   clip: TimelineClip | null;
   currentSec: number;
@@ -1801,6 +2281,11 @@ function ClipInspector({
   onDuplicate: () => void;
   onDelete: (ripple: boolean) => void;
   textFocusTick?: number;
+  bgTolerance: number;
+  onBgToleranceChange: (v: number) => void;
+  onRemoveBackground: () => void;
+  bgBusy: boolean;
+  projectPanel: React.ReactNode;
 }) {
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -1811,12 +2296,7 @@ function ClipInspector({
     }
   }, [textFocusTick]);
   if (!clip) {
-    return (
-      <div className="flex h-full items-center justify-center p-4 text-center text-xs text-slate-400">
-        Select a clip on the timeline or canvas to edit its properties, speed,
-        volume, transitions, or keyframes.
-      </div>
-    );
+    return <>{projectPanel}</>;
   }
 
   return (
@@ -2069,14 +2549,30 @@ function ClipInspector({
                 }
                 className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
               >
-                <option value="none">None</option>
-                <option value="fade">Fade</option>
-                <option value="slide">Slide</option>
-                <option value="typewriter">Typewriter</option>
-                <option value="pop">Pop</option>
+                {TEXT_ANIMATION_OPTIONS.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
               </select>
             </label>
           </div>
+          <label className="block space-y-1">
+            <span className="text-slate-400">Text Effect</span>
+            <select
+              value={clip.textEffect ?? "none"}
+              onChange={(e) =>
+                onUpdate({ textEffect: e.target.value as TextEffect })
+              }
+              className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+            >
+              {TEXT_EFFECT_OPTIONS.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </>
       )}
 
@@ -2153,6 +2649,15 @@ function ClipInspector({
           </div>
         </div>
       )}
+
+      <ClipEffectsPanel
+        clip={clip}
+        onUpdate={onUpdate}
+        bgTolerance={bgTolerance}
+        onBgToleranceChange={onBgToleranceChange}
+        onRemoveBackground={onRemoveBackground}
+        bgBusy={bgBusy}
+      />
 
       {(clip.kind === "video" || clip.kind === "audio") && (
         <div className="grid grid-cols-2 gap-2">
