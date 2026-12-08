@@ -16,6 +16,7 @@
     "db:seed": "tsx src/db/seed.ts"
   },
   "dependencies": {
+    "@capacitor/core": "^9.1.1",
     "@hookform/resolvers": "^7.0.10",
     "@neondatabase/serverless": "^1.2.2",
     "@remotion/bundler": "4.0.548",
@@ -46,6 +47,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/cli": "^8.6.3",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^22.20.7",
