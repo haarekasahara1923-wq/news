@@ -531,7 +531,7 @@ export function TimelineEditorShell({
         trackId: "track-overlay",
         kind: "shape",
         name: `Shape (${shapeType})`,
-        startSec: Number(currentSec.toFixed(2)),
+        startSec: Number((Math.floor(currentSec * 30) / 30).toFixed(3)),
         durationSec: 4,
         shapeType,
         fill: "#EF4444",
@@ -882,7 +882,7 @@ export function TimelineEditorShell({
           : kind === "badge"
           ? "Breaking Badge"
           : "Text Overlay",
-      startSec: Number(currentSec.toFixed(2)),
+      startSec: Number((Math.floor(currentSec * 30) / 30).toFixed(3)),
       durationSec: 4,
       sourceUrl: "",
       proxyUrl: "",
@@ -906,7 +906,7 @@ export function TimelineEditorShell({
         opacity: 1,
       },
       keyframes: [],
-      transitionIn: "fade",
+      transitionIn: "none",
       transitionOut: "none",
       text:
         kind === "badge"
@@ -921,7 +921,7 @@ export function TimelineEditorShell({
       fill: "#FFFFFF",
       bgColor: kind === "badge" ? "#DC2626" : "rgba(9,13,22,0.75)",
       align: kind === "text" ? "left" : "center",
-      textAnimation: "fade",
+      textAnimation: "none",
       mediaLabel: "none",
       blurRadius: 20,
       locked: false,
@@ -931,8 +931,12 @@ export function TimelineEditorShell({
     commitProject((prev) =>
       recomputeProjectDuration({
         ...prev,
+        meta:
+          kind === "subtitle"
+            ? { ...prev.meta, burnInSubtitles: true }
+            : prev.meta,
         tracks: prev.tracks.map((t) =>
-          t.id === newClip.trackId ? { ...t, collapsed: false } : t
+          t.id === newClip.trackId ? { ...t, collapsed: false, hidden: false } : t
         ),
         clips: [...prev.clips, newClip],
       })
@@ -971,7 +975,7 @@ export function TimelineEditorShell({
       trackId: "track-overlay",
       kind,
       name: name.slice(0, 24),
-      startSec: Number(currentSec.toFixed(2)),
+      startSec: Number((Math.floor(currentSec * 30) / 30).toFixed(3)),
       durationSec: 5,
       sourceUrl,
       proxyUrl: buildCloudinaryProxyUrl(sourceUrl, proxyWidth),
@@ -1195,7 +1199,7 @@ export function TimelineEditorShell({
                   trackId: "track-voice",
                   kind: "audio",
                   name: "Mic Voiceover",
-                  startSec: Number(currentSec.toFixed(2)),
+                  startSec: Number((Math.floor(currentSec * 30) / 30).toFixed(3)),
                   durationSec: res.durationSec ? Math.max(1, res.durationSec) : 5,
                   sourceUrl: res.secureUrl,
                   proxyUrl: res.secureUrl,

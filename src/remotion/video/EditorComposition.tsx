@@ -352,6 +352,7 @@ const ClipVisualInner: React.FC<{
           baseFontSize={clip.fontSize}
           color={clip.fill}
           fontWeight={clip.fontWeight ? Number(clip.fontWeight) : 700}
+          textAlign={clip.align || "left"}
           maxLines={4}
           style={{
             fontFamily: `"${clip.fontFamily || "Noto Sans Devanagari"}", "Noto Sans Devanagari", sans-serif`,
@@ -574,7 +575,9 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
   );
 
   const activeSub = subtitleClips.find(
-    (s) => currentSec >= s.startSec && currentSec <= s.startSec + s.durationSec
+    (s) =>
+      frame >= Math.round(s.startSec * fps) &&
+      frame < Math.round((s.startSec + s.durationSec) * fps)
   );
 
   const tickerTranslate = interpolate(
@@ -709,6 +712,7 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
               baseFontSize={activeSub.fontSize || 32}
               color={activeSub.fill || "#FFFFFF"}
               fontWeight={activeSub.fontWeight ? Number(activeSub.fontWeight) : 700}
+              textAlign={activeSub.align || "center"}
               maxLines={2}
               style={{
                 fontFamily: `"${activeSub.fontFamily || "Noto Sans Devanagari"}", "Noto Sans Devanagari", sans-serif`,
