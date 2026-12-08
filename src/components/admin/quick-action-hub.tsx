@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
+  Camera,
   Film,
   Globe,
   Newspaper,
@@ -209,6 +210,28 @@ export function QuickActionHub({
           </div>
           <div className="mt-6 flex items-center gap-2 text-sm font-semibold text-amber-500">
             <span>Open News Desk</span>
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+          </div>
+        </Link>
+
+        {/* 6. Record Byte & Video Studio */}
+        <Link
+          href="/admin/record-studio"
+          className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-cyan-600/15 via-sky-600/10 to-card p-6 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-cyan-500/60 hover:shadow-lg"
+        >
+          <div>
+            <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-cyan-600 text-white shadow-md">
+              <Camera className="h-6 w-6" />
+            </div>
+            <h2 className="mt-5 text-xl font-bold tracking-tight">
+              Record Byte &amp; Video
+            </h2>
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              मोबाइल/लैपटॉप कैमरा से रियल-टाइम बाइट्स व वीडियो रिकॉर्ड करें, गैलरी में सेव करें या सीधे एडिटर में खोलें।
+            </p>
+          </div>
+          <div className="mt-6 flex items-center gap-2 text-sm font-semibold text-cyan-500">
+            <span>Open Camera Recorder</span>
             <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
           </div>
         </Link>
