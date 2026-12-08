@@ -134,11 +134,11 @@ export function AppShell({ user, children }: AppShellProps) {
               className="flex items-center gap-2.5 shrink-0"
             >
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground font-bold text-sm shadow-sm">
-                G
+                M
               </span>
               <span className="font-bold tracking-tight text-base">
-                <span className="text-primary">Goonj</span>{" "}
-                <span className="text-accent">Studio</span>
+                <span className="text-primary">My</span>{" "}
+                <span className="text-accent">Portal</span>
               </span>
             </Link>
           </div>
@@ -270,8 +270,8 @@ export function AppShell({ user, children }: AppShellProps) {
             <div className="space-y-4">
               <div className="flex items-center justify-between border-b border-border pb-3">
                 <span className="font-bold text-base">
-                  <span className="text-primary">Goonj</span>{" "}
-                  <span className="text-accent">Studio</span>
+                  <span className="text-primary">My</span>{" "}
+                  <span className="text-accent">Portal</span>
                 </span>
                 <Button
                   size="icon"
@@ -330,7 +330,7 @@ export function AppShell({ user, children }: AppShellProps) {
 
       <footer className="border-t border-border bg-card py-4 text-center text-xs text-muted-foreground mb-16 lg:mb-0">
         <div className="mx-auto max-w-7xl px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>Goonj News Studio</span>
+          <span>My Portal</span>
           <span>{t.scalevoCredit}</span>
         </div>
       </footer>

@@ -120,7 +120,7 @@ export function ReportersManager() {
 
   const exportCsv = () => {
     const headers = [
-      "Reporter Code",
+      "Member Code",
       "Name",
       "Mobile",
       "Status",
@@ -187,7 +187,7 @@ export function ReportersManager() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold tracking-tight">Reporter Management</h1>
+        <h1 className="text-2xl font-bold tracking-tight">Member Management</h1>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={exportCsv}>
             <Download className="h-4 w-4" />
@@ -240,19 +240,19 @@ export function ReportersManager() {
       {isLoading ? (
         <Card>
           <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            Loading reporters...
+            Loading members...
           </CardContent>
         </Card>
       ) : error ? (
         <Card>
           <CardContent className="py-10 text-center text-sm text-destructive">
-            Unable to load reporters.
+            Unable to load members.
           </CardContent>
         </Card>
       ) : reporters.length === 0 ? (
         <Card>
           <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            No reporters match your current filter.
+            No members match your current filter.
           </CardContent>
         </Card>
       ) : (

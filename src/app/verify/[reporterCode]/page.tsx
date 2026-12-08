@@ -44,17 +44,18 @@ export default async function VerifyReporterPage({
       <Card className="w-full max-w-sm text-center">
         <CardHeader>
           <CardTitle className="text-lg">
-            <span className="text-primary">Goonj</span>{" "}
-            <span className="text-accent">Press Verification</span>
+            <span className="text-primary">My</span>{" "}
+            <span className="text-accent">Portal</span>{" "}
+            <span>Verification</span>
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           {!record ? (
             <div className="space-y-2 py-4">
               <ShieldX className="mx-auto h-12 w-12 text-destructive" />
-              <p className="font-semibold">Invalid Reporter ID</p>
+              <p className="font-semibold">Invalid Member ID</p>
               <p className="text-xs text-muted-foreground">
-                No reporter record matches code {reporterCode}.
+                No member record matches code {reporterCode}.
               </p>
             </div>
           ) : (
@@ -84,7 +85,7 @@ export default async function VerifyReporterPage({
                 {isActive ? (
                   <Badge variant="success" className="gap-1.5 px-4 py-1 text-sm">
                     <ShieldCheck className="h-4 w-4" />
-                    ACTIVE REPORTER
+                    ACTIVE MEMBER
                   </Badge>
                 ) : (
                   <Badge variant="destructive" className="gap-1.5 px-4 py-1 text-sm">

@@ -23,8 +23,8 @@ export default async function AboutPage() {
 
   return (
     <PublicShell
-      channelName={brand?.channelName || "Goonj"}
-      tagline={brand?.tagline || "सच की गूंज"}
+      channelName={brand?.channelName || "My Portal"}
+      tagline={brand?.tagline || "My Portal"}
       whatsappNumber={brand?.socialHandles?.whatsapp || "918962678915"}
       socialLinks={brand?.socialHandles ?? undefined}
       reporterLoggedIn={user?.role === "reporter"}

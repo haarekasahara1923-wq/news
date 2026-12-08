@@ -77,7 +77,7 @@ export function QuickActionHub({
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-primary">
-            Goonj Studio Workspace
+            My Portal Workspace
           </p>
           <h1 className="mt-1 text-3xl font-bold tracking-tight">
             Welcome, {adminName}
@@ -205,7 +205,7 @@ export function QuickActionHub({
               News Desk &amp; Projects
             </h2>
             <p className="mt-1.5 text-sm text-muted-foreground">
-              रिपोर्टर से आई खबरें देखें, अप्रूव करें और नए न्यूज़ प्रोजेक्ट्स खोलें।
+              मेंबर्स से आई खबरें देखें, अप्रूव करें और नए प्रोजेक्ट्स खोलें।
             </p>
           </div>
           <div className="mt-6 flex items-center gap-2 text-sm font-semibold text-amber-500">

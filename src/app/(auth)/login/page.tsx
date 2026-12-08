@@ -3,10 +3,10 @@
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { signIn } from "next-auth/react";
+import { getSession, signIn } from "next-auth/react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Languages, Moon, Sun, ShieldCheck, ArrowLeft } from "lucide-react";
+import { Languages, Moon, Sun, ShieldCheck } from "lucide-react";
 import { loginSchema } from "@/lib/validation/auth";
 import { useApp } from "@/components/providers/app-providers";
 import { Button } from "@/components/ui/button";
@@ -31,8 +31,8 @@ const ERROR_MESSAGES: Record<string, { hi: string; en: string }> = {
     en: "Your account has been blocked. Contact the admin.",
   },
   account_rejected: {
-    hi: "आपका रिपोर्टर आवेदन अस्वीकार कर दिया गया है।",
-    en: "Your reporter application was rejected.",
+    hi: "आपका मेंबर आवेदन अस्वीकार कर दिया गया है।",
+    en: "Your member application was rejected.",
   },
   locked_out: {
     hi: "बहुत अधिक गलत प्रयास। कृपया 15 मिनट बाद पुनः प्रयास करें।",
@@ -71,7 +71,9 @@ function LoginFormInner() {
       return;
     }
 
-    router.push(isAdminMode ? "/admin" : "/reporter");
+    const session = await getSession();
+    const role = (session?.user as { role?: string } | undefined)?.role;
+    router.push(role === "admin" || isAdminMode ? "/admin" : "/reporter");
     router.refresh();
   };
 
@@ -79,11 +81,10 @@ function LoginFormInner() {
     <div className="min-h-screen flex flex-col justify-between bg-background px-4 py-6">
       <div className="mx-auto flex w-full max-w-md items-center justify-between gap-2">
         <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+          href="/signup"
+          className="text-sm font-medium text-primary hover:underline"
         >
-          <ArrowLeft className="h-4 w-4" />
-          <span>{locale === "hi" ? "होम पेज" : "Home"}</span>
+          {t.signup}
         </Link>
         <div className="flex gap-2">
           <Button
@@ -104,11 +105,11 @@ function LoginFormInner() {
       <div className="mx-auto w-full max-w-md my-auto py-8">
         <div className="mb-6 text-center">
           <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground text-2xl font-bold shadow-md">
-            G
+            M
           </div>
           <h1 className="text-2xl font-bold tracking-tight">
-            <span className="text-primary">Goonj</span>{" "}
-            <span className="text-accent">News Studio</span>
+            <span className="text-primary">My</span>{" "}
+            <span className="text-accent">Portal</span>
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">{t.tagline}</p>
         </div>
@@ -174,7 +175,7 @@ function LoginFormInner() {
             {!isAdminMode && (
               <div className="mt-5 border-t border-border pt-4 text-center text-sm">
                 <span className="text-muted-foreground">
-                  {locale === "hi" ? "नए रिपोर्टर हैं? " : "New reporter? "}
+                  {locale === "hi" ? "नए मेंबर हैं? " : "New member? "}
                 </span>
                 <Link href="/signup" className="font-semibold text-primary hover:underline">
                   {t.signup}

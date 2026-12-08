@@ -15,12 +15,12 @@ const notoDevanagari = Noto_Sans_Devanagari({
 });
 
 export const metadata: Metadata = {
-  title: "Goonj News Studio",
-  description: "Goonj Newsroom Editor & Reporter Portal",
+  title: "My Portal",
+  description: "My Portal — Newsroom & Member Portal",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Goonj News Studio",
+    title: "My Portal",
   },
 };
 

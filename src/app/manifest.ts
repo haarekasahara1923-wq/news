@@ -2,9 +2,9 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Goonj News Studio",
-    short_name: "Goonj",
-    description: "Goonj Newsroom Editor & Reporter Portal",
+    name: "My Portal",
+    short_name: "My Portal",
+    description: "My Portal — Newsroom & Member Portal",
     start_url: "/",
     display: "standalone",
     background_color: "#090d16",

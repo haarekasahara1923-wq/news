@@ -201,7 +201,7 @@ export function NewsDesk() {
           <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
           <Input
             className="pl-9"
-            placeholder="Search headline, reporter, city..."
+            placeholder="Search headline, member, city..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -238,7 +238,7 @@ export function NewsDesk() {
                     </div>
                     <CardTitle className="text-lg">{sub.headline}</CardTitle>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Reporter: {sub.reporterName ?? "Desk"} ({sub.reporterCode ?? "—"})
+                      Member: {sub.reporterName ?? "Desk"} ({sub.reporterCode ?? "—"})
                     </p>
                     <Button
                       size="sm"

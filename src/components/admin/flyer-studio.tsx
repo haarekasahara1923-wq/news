@@ -66,7 +66,7 @@ export function FlyerStudio() {
     "मुख्य मार्गों पर यातायात प्रभावित\nराहत और बचाव दल तैनात\nहेल्पलाइन नंबर जारी किए गए"
   );
   const [location, setLocation] = useState("जयपुर");
-  const [reporterName, setReporterName] = useState("गूंज डेस्क");
+  const [reporterName, setReporterName] = useState("माई पोर्टल डेस्क");
   const [imageUrl, setImageUrl] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
   const [voiceoverUrl, setVoiceoverUrl] = useState("");
@@ -99,7 +99,7 @@ export function FlyerStudio() {
   const videoProps = {
     aspectRatio: aspectRatio === "4:5" ? ("9:16" as const) : aspectRatio,
     headline,
-    tickerText: `${subheadline} • गूंज न्यूज़ पर सबसे तेज़ और विश्वसनीय ख़बरें`,
+    tickerText: `${subheadline} • माई पोर्टल पर सबसे तेज़ और विश्वसनीय ख़बरें`,
     location,
     dateText: new Date().toLocaleDateString("hi-IN"),
     reporterName,
@@ -312,7 +312,7 @@ export function FlyerStudio() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>Reporter Credit</Label>
+                <Label>Member Credit</Label>
                 <Input
                   value={reporterName}
                   onChange={(e) => setReporterName(e.target.value)}

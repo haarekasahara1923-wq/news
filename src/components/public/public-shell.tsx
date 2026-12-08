@@ -35,8 +35,8 @@ interface PublicShellProps {
 }
 
 export function PublicShell({
-  channelName = "Goonj",
-  tagline = "सच की गूंज",
+  channelName = "My Portal",
+  tagline = "My Portal",
   whatsappNumber = "918962678915",
   socialLinks,
   reporterLoggedIn = false,
@@ -54,7 +54,7 @@ export function PublicShell({
   ];
 
   const cleanWa = (whatsappNumber || "918962678915").replace(/\D/g, "") || "918962678915";
-  const waHref = `https://wa.me/${cleanWa}?text=${encodeURIComponent("नमस्ते गूंज न्यूज़, मुझे जानकारी साझा करनी है।")}`;
+  const waHref = `https://wa.me/${cleanWa}?text=${encodeURIComponent("नमस्ते My Portal, मुझे जानकारी साझा करनी है।")}`;
 
   const normalizeSocialUrl = (raw: string | undefined, fallback: string) => {
     const trimmed = (raw ?? "").trim();
@@ -152,7 +152,7 @@ export function PublicShell({
             {reporterLoggedIn ? (
               <Link href="/reporter" className="hidden md:inline-block">
                 <Button size="sm" variant="default">
-                  {locale === "hi" ? "रिपोर्टर पोर्टल" : "Reporter Portal"}
+                  {locale === "hi" ? "मेंबर पोर्टल" : "Member Portal"}
                 </Button>
               </Link>
             ) : (
@@ -160,7 +160,7 @@ export function PublicShell({
                 <Link href="/login">
                   <Button size="sm" variant="outline">
                     <LogIn className="h-3.5 w-3.5" />
-                    <span>{locale === "hi" ? "रिपोर्टर लॉगिन" : "Reporter Login"}</span>
+                    <span>{locale === "hi" ? "मेंबर लॉगिन" : "Member Login"}</span>
                   </Button>
                 </Link>
                 <Link href="/signup">
@@ -186,8 +186,7 @@ export function PublicShell({
             <div className="space-y-4">
               <div className="flex items-center justify-between border-b border-border pb-3">
                 <span className="font-bold text-base">
-                  <span className="text-primary">{channelName}</span>{" "}
-                  <span className="text-accent">News</span>
+                  <span className="text-primary">{channelName}</span>
                 </span>
                 <Button
                   size="icon"
@@ -226,7 +225,7 @@ export function PublicShell({
                 {reporterLoggedIn ? (
                   <Link href="/reporter" onClick={() => setDrawerOpen(false)}>
                     <Button className="w-full" variant="default">
-                      {locale === "hi" ? "रिपोर्टर पोर्टल" : "Reporter Portal"}
+                      {locale === "hi" ? "मेंबर पोर्टल" : "Member Portal"}
                     </Button>
                   </Link>
                 ) : (
@@ -234,13 +233,13 @@ export function PublicShell({
                     <Link href="/login" onClick={() => setDrawerOpen(false)} className="block">
                       <Button className="w-full" variant="outline">
                         <LogIn className="h-4 w-4" />
-                        {locale === "hi" ? "रिपोर्टर लॉगिन" : "Reporter Login"}
+                        {locale === "hi" ? "मेंबर लॉगिन" : "Member Login"}
                       </Button>
                     </Link>
                     <Link href="/signup" onClick={() => setDrawerOpen(false)} className="block">
                       <Button className="w-full" variant="accent">
                         <UserPlus className="h-4 w-4" />
-                        {locale === "hi" ? "रिपोर्टर पंजीकरण" : "Reporter Signup"}
+                        {locale === "hi" ? "मेंबर पंजीकरण" : "Member Signup"}
                       </Button>
                     </Link>
                   </>
@@ -406,7 +405,7 @@ export function PublicShell({
             className="flex flex-col items-center justify-center gap-1 text-[11px] font-semibold text-accent"
           >
             <LogIn className="h-5 w-5" />
-            <span>{reporterLoggedIn ? "Portal" : "Reporter"}</span>
+            <span>{reporterLoggedIn ? "Portal" : "Member"}</span>
           </Link>
         </div>
       </nav>

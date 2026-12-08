@@ -111,7 +111,7 @@ export function MediaUploader({
           Upload Photos / Videos / Audio / PDF
         </Button>
         <p className="mt-2 text-xs text-muted-foreground">
-          Tip: Ask reporters to send media as a <strong>Document</strong> on
+          Tip: Ask members to send media as a <strong>Document</strong> on
           WhatsApp to keep original quality.
         </p>
       </div>

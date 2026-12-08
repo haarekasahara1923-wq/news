@@ -181,7 +181,7 @@ export function QuickAddForm({ isShared }: { isShared: boolean }) {
             WhatsApp Quick Add
           </h1>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Ask reporters to send media as a <strong>Document</strong> on
+            Ask members to send media as a <strong>Document</strong> on
             WhatsApp to keep original quality.
           </p>
         </div>
@@ -213,7 +213,7 @@ export function QuickAddForm({ isShared }: { isShared: boolean }) {
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="space-y-1.5">
-            <Label>Reporter (optional — defaults to Admin)</Label>
+            <Label>Member (optional — defaults to Admin)</Label>
             <select
               className="flex h-10 w-full rounded-lg border border-border bg-card px-3 py-2 text-sm"
               value={reporterId}

@@ -31,8 +31,8 @@ interface BrandingState {
 }
 
 const DEFAULT_BRANDING: BrandingState = {
-  channelName: "Goonj",
-  tagline: "सच की गूंज",
+  channelName: "My Portal",
+  tagline: "My Portal",
   primaryColor: "#1D4ED8",
   accentColor: "#F97316",
   fontFamily: "Noto Sans Devanagari",
@@ -40,8 +40,8 @@ const DEFAULT_BRANDING: BrandingState = {
   phones: "",
   email: "",
   website: "",
-  tickerDefaults: "ताज़ा और विश्वसनीय खबरों के लिए गूंज से जुड़ें",
-  legalFooter: "© Goonj News. All rights reserved.",
+  tickerDefaults: "ताज़ा और विश्वसनीय खबरों के लिए My Portal से जुड़ें",
+  legalFooter: "© My Portal. All rights reserved.",
   socialHandles: {
     whatsapp: "918962678915",
     youtube: "",

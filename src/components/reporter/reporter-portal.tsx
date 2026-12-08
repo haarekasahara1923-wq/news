@@ -107,7 +107,7 @@ export function ReporterPortal() {
       setError(null);
       setMessage(
         action === "submit"
-          ? "News submitted to Goonj News Desk."
+          ? "News submitted to My Portal Desk."
           : "Draft saved."
       );
       setForm(EMPTY_FORM);

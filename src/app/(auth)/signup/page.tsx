@@ -77,7 +77,7 @@ export default function SignupPage() {
               <h2 className="text-xl font-bold">{t.pendingApprovalTitle}</h2>
               <p className="text-sm text-muted-foreground">{t.pendingApprovalDesc}</p>
               <div className="rounded-lg bg-muted px-4 py-2 text-sm font-mono font-semibold">
-                Reporter ID: {createdCode}
+                Member ID: {createdCode}
               </div>
               <Link href="/login" className="inline-block">
                 <Button>{t.login}</Button>
