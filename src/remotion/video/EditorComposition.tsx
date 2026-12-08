@@ -308,8 +308,12 @@ const ClipVisualInner: React.FC<{
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
+          fontFamily: `"${clip.fontFamily || "Noto Sans Devanagari"}", "Noto Sans Devanagari", sans-serif`,
           fontSize: clip.fontSize,
-          fontWeight: 800,
+          fontWeight: clip.fontWeight ? Number(clip.fontWeight) : 800,
+          fontStyle: clip.fontStyle === "italic" ? "italic" : "normal",
+          textDecoration: clip.textDecoration === "underline" ? "underline" : "none",
+          ...textEffectStyle(clip.textEffect, clip.fill || "#FFFFFF"),
           transform: `scale(${scale}) rotate(${clip.transform.rotation}deg)`,
           padding: "0 14px",
         }}

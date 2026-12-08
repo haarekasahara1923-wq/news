@@ -49,7 +49,6 @@ import {
   type GoonjVideoProject,
   type ShapeType,
   type TimelineClip,
-  type TransitionKind,
   type TextAnimation,
   type TextEffect,
   type VideoRatio,
@@ -164,6 +163,9 @@ export function TimelineEditorShell({
   const historyRef = useRef<GoonjVideoProject[]>([]);
   const dragMovedRef = useRef(false);
   const historyIdxRef = useRef<number>(0);
+  const addQuickClipRef = useRef<
+    ((kind: "text" | "badge" | "subtitle" | "blur") => void) | null
+  >(null);
 
   useEffect(() => {
     fetch("/api/admin/gallery")
@@ -659,15 +661,21 @@ export function TimelineEditorShell({
 
       if (
         (e.ctrlKey || e.metaKey) &&
-        (key === "b" || key === "i" || key === "u") &&
-        selectedClipId
+        selectedClipId &&
+        (key === "b" ||
+          key === "i" ||
+          key === "u" ||
+          key === "]" ||
+          key === "[" ||
+          (e.shiftKey && (key === "l" || key === "e" || key === "r")))
       ) {
         const sel = projectRef.current?.clips.find((c) => c.id === selectedClipId);
         if (sel && (sel.kind === "text" || sel.kind === "badge" || sel.kind === "subtitle")) {
           e.preventDefault();
+          e.stopPropagation();
           if (key === "b") {
             updateClip(sel.id, {
-              fontWeight: Number(sel.fontWeight ?? "700") >= 700 ? "400" : "700",
+              fontWeight: Number(sel.fontWeight ?? "700") >= 700 ? "400" : "800",
             });
           } else if (key === "i") {
             updateClip(sel.id, {
@@ -677,6 +685,20 @@ export function TimelineEditorShell({
             updateClip(sel.id, {
               textDecoration: sel.textDecoration === "underline" ? "" : "underline",
             });
+          } else if (key === "]") {
+            updateClip(sel.id, {
+              fontSize: Math.min(160, (sel.fontSize || 32) + 2),
+            });
+          } else if (key === "[") {
+            updateClip(sel.id, {
+              fontSize: Math.max(14, (sel.fontSize || 32) - 2),
+            });
+          } else if (e.shiftKey && key === "l") {
+            updateClip(sel.id, { align: "left" });
+          } else if (e.shiftKey && key === "e") {
+            updateClip(sel.id, { align: "center" });
+          } else if (e.shiftKey && key === "r") {
+            updateClip(sel.id, { align: "right" });
           }
           return;
         }
@@ -737,6 +759,15 @@ export function TimelineEditorShell({
       } else if ((e.ctrlKey || e.metaKey) && key === "y") {
         e.preventDefault();
         redo();
+      } else if (key === "t" && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        addQuickClipRef.current?.("text");
+      } else if (key === "c" && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        addQuickClipRef.current?.("subtitle");
+      } else if (key === "b" && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        addQuickClipRef.current?.("badge");
       } else if (
         (e.key === "Delete" || e.key === "Backspace") &&
         selectedClipId
@@ -746,8 +777,8 @@ export function TimelineEditorShell({
         setSelectedClipId(null);
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [
     togglePlay,
     seekToSec,
@@ -957,6 +988,10 @@ export function TimelineEditorShell({
     }, 60);
     setStatusNote(`Added ${newClip.name} at ${currentSec.toFixed(1)}s — type text in Inspector`);
   };
+
+  useEffect(() => {
+    addQuickClipRef.current = addQuickClip;
+  });
 
   const addOverlayClip = (
     kind: "image" | "video",
@@ -2228,7 +2263,8 @@ export function TimelineEditorShell({
         right-click = menu • drag clip = move • drag clip edges = trim • drag
         ruler = scrub • Ctrl+wheel = zoom. Keys: Space play • S split • Del
         delete • Ctrl+D duplicate • Ctrl+Z / Ctrl+Y undo / redo • ← / → frame
-        (Shift = 1s) • Home / End
+        (Shift = 1s) • T text • C subtitle • B badge • Ctrl+B/I/U style •
+        Ctrl+[/] size • Home / End
       </div>
 
       {/* Mobile Bottom Sheet Inspector */}
@@ -2599,17 +2635,27 @@ function ClipInspector({
                   : "Type text here..."
               }
               onChange={(e) => onUpdate({ text: e.target.value })}
+              onKeyDown={(e) => {
+                const k = e.key.toLowerCase();
+                if ((e.ctrlKey || e.metaKey) && k === "enter") {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
               className="w-full rounded border border-slate-700 bg-slate-800 p-2 text-white focus:border-cyan-500 focus:outline-none"
             />
           </label>
           <div className="space-y-1.5">
-            <span className="text-slate-400">Style &amp; Shortcuts (Ctrl+B/I/U)</span>
+            <span className="text-slate-400">
+              Style &amp; Shortcuts (Ctrl+B/I/U, Ctrl+[/], Ctrl+Shift+L/E/R)
+            </span>
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() =>
                   onUpdate({
-                    fontWeight: clip.fontWeight === "800" ? "400" : "800",
+                    fontWeight:
+                      Number(clip.fontWeight ?? "700") >= 700 ? "400" : "800",
                   })
                 }
                 title="Bold (Ctrl+B)"
