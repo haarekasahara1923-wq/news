@@ -23,15 +23,24 @@ export function buildCloudinaryProxyUrl(url: string, proxyWidth = 720): string {
 export function recomputeProjectDuration(
   project: GoonjVideoProject
 ): GoonjVideoProject {
+  if (project.clips.length === 0) {
+    return {
+      ...project,
+      meta: {
+        ...project.meta,
+        durationSec: 1,
+      },
+    };
+  }
   const maxEnd = project.clips.reduce(
     (acc, c) => Math.max(acc, c.startSec + c.durationSec),
-    5
+    1
   );
   return {
     ...project,
     meta: {
       ...project.meta,
-      durationSec: Number(Math.max(5, maxEnd).toFixed(2)),
+      durationSec: Number(Math.max(1, maxEnd).toFixed(2)),
     },
   };
 }

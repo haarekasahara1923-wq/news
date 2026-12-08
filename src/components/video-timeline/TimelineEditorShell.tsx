@@ -433,6 +433,7 @@ export function TimelineEditorShell({
               meta: {
                 ...base.meta,
                 title: opts.title,
+                durationSec: 1,
                 tickerText: "",
                 location: "",
               },
@@ -1300,9 +1301,6 @@ export function TimelineEditorShell({
   const previewW = Math.round(dims.width * previewScale);
   const previewH = Math.round(dims.height * previewScale);
 
-  const hasMedia = project.clips.some(
-    (c) => c.kind === "video" || c.kind === "image"
-  );
   const trackHiddenMap = new Map(project.tracks.map((t) => [t.id, t.hidden]));
   const activeOverlayClips = project.clips
     .filter(
@@ -1486,13 +1484,18 @@ export function TimelineEditorShell({
               commitProject((prev) =>
                 recomputeProjectDuration({
                   ...prev,
+                  meta: {
+                    ...prev.meta,
+                    tickerText: "",
+                    location: "",
+                  },
                   tracks: prev.tracks.map((t) => ({ ...t, collapsed: false })),
                   clips: [],
                 })
               );
               setSelectedClipId(null);
               seekToSec(0);
-              setStatusNote("Timeline cleared — import your video or photo at 0s");
+              setStatusNote("Timeline cleared — tap + to import your video or photo");
             }}
             className="inline-flex items-center gap-1 rounded bg-rose-900/70 px-2.5 py-1.5 text-rose-100 hover:bg-rose-800"
             title="Remove all stuck clips and start blank"
@@ -1525,20 +1528,26 @@ export function TimelineEditorShell({
       {/* Upper Stage: Remotion Player + Konva Overlay | Desktop Inspector */}
       <div className="grid min-h-0 grid-cols-1 lg:h-[400px] lg:grid-cols-12 lg:overflow-hidden">
         <div className="relative flex flex-col items-center justify-center bg-slate-950 p-2 lg:col-span-6 lg:h-full lg:overflow-hidden">
-          {!hasMedia && (
-            <div className="mb-3 w-full max-w-xl space-y-2 rounded-xl border border-dashed border-sky-700 bg-sky-950/20 p-4 text-center text-xs">
-              <p className="text-sm font-semibold text-sky-300">
-                Start your video
-              </p>
-              <p className="text-slate-400">
-                Import a video or photo to begin, or open something you edited
-                earlier.
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <label className="relative inline-flex h-9 cursor-pointer items-center gap-1.5 rounded bg-emerald-600 px-3 font-semibold text-white hover:bg-emerald-500">
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>
-                    {uploading ? `Uploading ${uploadProgress}%` : "Import Video / Photo"}
+          <div
+            className="relative overflow-hidden rounded-lg shadow-2xl ring-1 ring-slate-800"
+            style={{ width: previewW, height: previewH }}
+          >
+            {project.clips.length === 0 ? (
+              <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-slate-900/90 p-3 text-center">
+                <label
+                  className="group flex cursor-pointer flex-col items-center gap-2"
+                  title="Tap to select Video or Photo from Device Gallery"
+                >
+                  <span className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-600 text-white shadow-lg ring-4 ring-emerald-500/20 transition-transform group-hover:scale-105">
+                    <Plus className="h-7 w-7" />
+                  </span>
+                  <span className="text-xs font-semibold text-white">
+                    {uploading
+                      ? `Uploading ${uploadProgress}%`
+                      : "New Project / Add Video"}
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    Tap + to open gallery
                   </span>
                   <input
                     type="file"
@@ -1552,61 +1561,61 @@ export function TimelineEditorShell({
                     }}
                   />
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setShowRecent(true)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded bg-slate-800 px-3 hover:bg-slate-700"
-                >
-                  <Clock className="h-3.5 w-3.5 text-sky-400" />
-                  Open last edited
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowNewVideo(true)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded bg-slate-800 px-3 hover:bg-slate-700"
-                >
-                  <FilePlus2 className="h-3.5 w-3.5 text-emerald-400" />
-                  New Video
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowRecent(true)}
+                    className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[10px] text-slate-200 hover:bg-slate-700"
+                  >
+                    <Clock className="h-3 w-3 text-sky-400" />
+                    Recent
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewVideo(true)}
+                    className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[10px] text-slate-200 hover:bg-slate-700"
+                  >
+                    <FilePlus2 className="h-3 w-3 text-emerald-400" />
+                    Ratio / Preset
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
-          <div
-            className="relative overflow-hidden rounded-lg shadow-2xl ring-1 ring-slate-800"
-            style={{ width: previewW, height: previewH }}
-          >
-            <Player
-              ref={playerRef}
-              component={EditorComposition}
-              inputProps={{ project, useProxyMedia: true }}
-              durationInFrames={Math.max(
-                30,
-                Math.round(project.meta.durationSec * 30)
-              )}
-              compositionWidth={dims.width}
-              compositionHeight={dims.height}
-              fps={30}
-              style={{ width: previewW, height: previewH }}
-              controls={false}
-            />
+            ) : (
+              <>
+                <Player
+                  ref={playerRef}
+                  component={EditorComposition}
+                  inputProps={{ project, useProxyMedia: true }}
+                  durationInFrames={Math.max(
+                    30,
+                    Math.round(project.meta.durationSec * 30)
+                  )}
+                  compositionWidth={dims.width}
+                  compositionHeight={dims.height}
+                  fps={30}
+                  style={{ width: previewW, height: previewH }}
+                  controls={false}
+                />
 
-            {overlayEditMode && !isPlaying && (
-              <KonvaPlayerOverlay
-                width={dims.width}
-                height={dims.height}
-                displayWidth={previewW}
-                displayHeight={previewH}
-                clips={activeOverlayClips}
-                selectedClipId={selectedClipId}
-                onSelectClip={(id, focusText) => selectClip(id, !!focusText)}
-                onUpdateClipTransform={(id, t) => {
-                  const target = project.clips.find((c) => c.id === id);
-                  if (!target) return;
-                  updateClip(id, {
-                    transform: { ...target.transform, ...t },
-                  });
-                }}
-              />
+                {overlayEditMode && !isPlaying && (
+                  <KonvaPlayerOverlay
+                    width={dims.width}
+                    height={dims.height}
+                    displayWidth={previewW}
+                    displayHeight={previewH}
+                    clips={activeOverlayClips}
+                    selectedClipId={selectedClipId}
+                    onSelectClip={(id, focusText) => selectClip(id, !!focusText)}
+                    onUpdateClipTransform={(id, t) => {
+                      const target = project.clips.find((c) => c.id === id);
+                      if (!target) return;
+                      updateClip(id, {
+                        transform: { ...target.transform, ...t },
+                      });
+                    }}
+                  />
+                )}
+              </>
             )}
           </div>
 
@@ -1625,7 +1634,9 @@ export function TimelineEditorShell({
               {isPlaying ? "Pause" : "Play"}
             </button>
             <span className="font-mono text-slate-300">
-              {currentSec.toFixed(1)}s / {project.meta.durationSec.toFixed(1)}s
+              {project.clips.length === 0
+                ? "0.0s / 0.0s"
+                : `${currentSec.toFixed(1)}s / ${project.meta.durationSec.toFixed(1)}s`}
             </span>
             <button
               type="button"
@@ -2084,6 +2095,29 @@ export function TimelineEditorShell({
                       {trackClips.length} clip(s) hidden — tap to expand
                     </button>
                   )}
+                  {!track.collapsed &&
+                    track.id === "track-video" &&
+                    trackClips.length === 0 && (
+                      <label className="absolute top-1.5 bottom-1.5 left-2 inline-flex cursor-pointer items-center gap-1.5 rounded border border-dashed border-emerald-500/60 bg-emerald-950/40 px-3 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-900/50">
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>
+                          {uploading
+                            ? `Uploading ${uploadProgress}%`
+                            : "Tap + to Add Video / Photo"}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*,video/*"
+                          disabled={uploading}
+                          className="sr-only"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleUploadMedia(f);
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+                    )}
                   {!track.collapsed &&
                     trackClips.map((clip) => {
                       const isSel = clip.id === selectedClipId;

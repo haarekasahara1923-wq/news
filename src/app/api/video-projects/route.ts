@@ -152,6 +152,7 @@ export async function POST(req: Request) {
           meta: {
             ...projectJson.meta,
             title: "Untitled Video",
+            durationSec: 1,
             tickerText: "",
             location: "",
           },
