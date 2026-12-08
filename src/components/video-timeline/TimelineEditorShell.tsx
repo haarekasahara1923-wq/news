@@ -1315,15 +1315,12 @@ export function TimelineEditorShell({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              if (typeof window !== "undefined" && window.history.length > 1) {
-                router.back();
-              } else {
-                router.push("/admin");
-              }
+            onClick={async () => {
+              await flushSave();
+              router.push("/admin");
             }}
             className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 hover:bg-slate-700"
-            title="Go back to previous page"
+            title="Back to Admin Dashboard"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Back
@@ -1487,8 +1484,8 @@ export function TimelineEditorShell({
       </header>
 
       {/* Upper Stage: Remotion Player + Konva Overlay | Desktop Inspector */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
-        <div className="relative flex flex-col items-center justify-center bg-slate-950 p-3 lg:col-span-8">
+      <div className="grid min-h-0 grid-cols-1 lg:h-[400px] lg:grid-cols-12 lg:overflow-hidden">
+        <div className="relative flex flex-col items-center justify-center bg-slate-950 p-2 lg:col-span-6 lg:h-full lg:overflow-hidden">
           {!hasMedia && (
             <div className="mb-3 w-full max-w-xl space-y-2 rounded-xl border border-dashed border-sky-700 bg-sky-950/20 p-4 text-center text-xs">
               <p className="text-sm font-semibold text-sky-300">
@@ -1646,7 +1643,7 @@ export function TimelineEditorShell({
         </div>
 
         {/* Desktop Right Inspector */}
-        <aside className="hidden lg:flex lg:col-span-4 flex-col border-l border-slate-800 bg-slate-900/70">
+        <aside className="hidden lg:flex lg:col-span-6 lg:h-full flex-col overflow-hidden border-l border-slate-800 bg-slate-900/70">
           <ClipInspector
             clip={selectedClip}
             currentSec={currentSec}
@@ -2454,6 +2451,7 @@ function ClipInspector({
   projectPanel: React.ReactNode;
 }) {
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [tab, setTab] = useState<"basic" | "pos" | "fx" | "audio">("basic");
 
   useEffect(() => {
     if (textFocusTick && textAreaRef.current) {
@@ -2466,8 +2464,8 @@ function ClipInspector({
   }
 
   return (
-    <div className="flex-1 space-y-3 overflow-y-auto p-3 text-xs">
-      <div className="flex items-center justify-between gap-2">
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden text-xs">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 px-3 py-2">
         <span className="truncate font-semibold text-white">{clip.name}</span>
         <div className="flex items-center gap-1">
           <button
@@ -2505,7 +2503,33 @@ function ClipInspector({
         </div>
       </div>
 
-      {/* Timing & Trim Controls */}
+      {/* Horizontal Inspector Tabs */}
+      <div className="flex shrink-0 gap-1 border-b border-slate-800 bg-slate-950/60 px-2 py-1.5">
+        {(
+          [
+            ["basic", "Basic"],
+            ["pos", "Pos & Time"],
+            ["fx", "FX & Color"],
+            ["audio", "Audio & Speed"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setTab(id)}
+            className={`flex-1 rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+              tab === id
+                ? "bg-sky-600 text-white"
+                : "bg-slate-800/80 text-slate-300 hover:bg-slate-700"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
+      {tab === "pos" && (
       <div className="grid grid-cols-3 gap-2 rounded border border-slate-800 bg-slate-950/60 p-2">
         <label className="block space-y-1">
           <span className="text-[11px] text-slate-400">Start (s)</span>
@@ -2549,8 +2573,9 @@ function ClipInspector({
           />
         </label>
       </div>
+      )}
 
-      {(clip.kind === "text" ||
+      {tab === "basic" && (clip.kind === "text" ||
         clip.kind === "badge" ||
         clip.kind === "subtitle") && (
         <>
@@ -2742,7 +2767,7 @@ function ClipInspector({
         </>
       )}
 
-      {clip.kind !== "audio" && (
+      {tab === "pos" && clip.kind !== "audio" && (
         <div className="space-y-1.5 border-t border-slate-800 pt-2">
           <span className="text-slate-400">Position &amp; Size (px)</span>
           <div className="grid grid-cols-4 gap-1.5">
@@ -2816,16 +2841,18 @@ function ClipInspector({
         </div>
       )}
 
-      <ClipEffectsPanel
-        clip={clip}
-        onUpdate={onUpdate}
-        bgTolerance={bgTolerance}
-        onBgToleranceChange={onBgToleranceChange}
-        onRemoveBackground={onRemoveBackground}
-        bgBusy={bgBusy}
-      />
+      {tab === "fx" && (
+        <ClipEffectsPanel
+          clip={clip}
+          onUpdate={onUpdate}
+          bgTolerance={bgTolerance}
+          onBgToleranceChange={onBgToleranceChange}
+          onRemoveBackground={onRemoveBackground}
+          bgBusy={bgBusy}
+        />
+      )}
 
-      {clip.kind === "shape" && (
+      {tab === "basic" && clip.kind === "shape" && (
         <div className="space-y-2 border-t border-slate-800 pt-2">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             Shape Style
@@ -2900,7 +2927,7 @@ function ClipInspector({
         </div>
       )}
 
-      {(clip.kind === "video" || clip.kind === "audio") && (
+      {tab === "audio" && (clip.kind === "video" || clip.kind === "audio") && (
         <div className="space-y-2 border-t border-slate-800 pt-2">
           <div className="grid grid-cols-2 gap-2">
             <label className="block space-y-1">
@@ -2997,7 +3024,7 @@ function ClipInspector({
         </div>
       )}
 
-      {clip.kind === "audio" && (
+      {tab === "audio" && clip.kind === "audio" && (
         <label className="flex items-center gap-2 text-slate-300">
           <input
             type="checkbox"
@@ -3008,7 +3035,7 @@ function ClipInspector({
         </label>
       )}
 
-      {(clip.kind === "image" || clip.kind === "video") && (
+      {tab === "basic" && (clip.kind === "image" || clip.kind === "video") && (
         <div className="grid grid-cols-2 gap-2">
           <label className="block space-y-1">
             <span className="text-slate-400">Fit Mode</span>
@@ -3045,38 +3072,6 @@ function ClipInspector({
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-2">
-        <label className="block space-y-1">
-          <span className="text-slate-400">Transition In</span>
-          <select
-            value={clip.transitionIn}
-            onChange={(e) =>
-              onUpdate({ transitionIn: e.target.value as TransitionKind })
-            }
-            className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
-          >
-            <option value="none">None</option>
-            <option value="fade">Fade</option>
-            <option value="slide">Slide</option>
-            <option value="zoom">Zoom</option>
-            <option value="wipe">Wipe</option>
-          </select>
-        </label>
-        <label className="block space-y-1">
-          <span className="text-slate-400">Transition Out</span>
-          <select
-            value={clip.transitionOut}
-            onChange={(e) =>
-              onUpdate({ transitionOut: e.target.value as TransitionKind })
-            }
-            className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
-          >
-            <option value="none">None</option>
-            <option value="fade">Fade</option>
-          </select>
-        </label>
-      </div>
-
       {/* Keyframe at current playhead */}
       <div className="flex items-center justify-between border-t border-slate-800 pt-2">
         <span className="text-slate-400">
@@ -3106,6 +3101,7 @@ function ClipInspector({
         >
           + Keyframe @ {Math.max(0, currentSec - clip.startSec).toFixed(1)}s
         </button>
+      </div>
       </div>
     </div>
   );

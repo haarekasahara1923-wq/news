@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -24,6 +24,12 @@ export function QuickActionHub({
   const router = useRouter();
   const [launching, setLaunching] = useState<"design" | "timeline" | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const reset = () => setLaunching(null);
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
 
   const openEditorMode = async (mode: "design" | "timeline") => {
     setError(null);
@@ -59,6 +65,7 @@ export function QuickActionHub({
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to open editor");
+    } finally {
       setLaunching(null);
     }
   };
