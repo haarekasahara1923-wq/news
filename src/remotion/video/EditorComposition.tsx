@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AbsoluteFill,
   Audio,
@@ -15,7 +15,6 @@ import type {
   TimelineClip,
 } from "../../lib/video-timeline/types";
 import {
-  chromaKeyMatrix,
   clipFilterCss,
   identityEffect,
   liveEffectState,
@@ -28,6 +27,10 @@ import {
   transitionEffect,
   type EffectState,
 } from "../../lib/video-timeline/effects";
+import {
+  removeBackgroundFromUrl,
+  removeChromaKeyPixels,
+} from "../../lib/video-timeline/bg-remove";
 
 export interface EditorCompositionProps {
   project: GoonjVideoProject;
@@ -61,6 +64,114 @@ function resolveKeyframeValue(
   }
   return fallback;
 }
+
+const ChromaKeyImage: React.FC<{
+  src: string;
+  keyColor: "green" | "blue";
+  strength: number;
+  style: React.CSSProperties;
+}> = ({ src, keyColor, strength, style }) => {
+  const [keyedUrl, setKeyedUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let objUrl: string | null = null;
+    removeBackgroundFromUrl(src, strength, 1400, keyColor)
+      .then((blob) => {
+        if (cancelled) return;
+        objUrl = URL.createObjectURL(blob);
+        setKeyedUrl(objUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setKeyedUrl(null);
+      });
+    return () => {
+      cancelled = true;
+      if (objUrl) URL.revokeObjectURL(objUrl);
+    };
+  }, [src, keyColor, strength]);
+
+  return <Img src={keyedUrl ?? src} style={style} />;
+};
+
+const ChromaKeyVideo: React.FC<{
+  src: string;
+  timeSec: number;
+  keyColor: "green" | "blue";
+  strength: number;
+  style: React.CSSProperties;
+}> = ({ src, timeSec, keyColor, strength, style }) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [corsFailed, setCorsFailed] = useState(false);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    const c = canvasRef.current;
+    if (!v || !c || corsFailed) return;
+
+    const drawFrame = () => {
+      const vw = v.videoWidth || 640;
+      const vh = v.videoHeight || 360;
+      const scale = Math.min(1, 640 / Math.max(vw, vh));
+      const w = Math.max(2, Math.round(vw * scale));
+      const h = Math.max(2, Math.round(vh * scale));
+      if (c.width !== w) c.width = w;
+      if (c.height !== h) c.height = h;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return;
+      ctx.drawImage(v, 0, 0, w, h);
+      try {
+        const imgData = ctx.getImageData(0, 0, w, h);
+        removeChromaKeyPixels(imgData.data, keyColor, strength);
+        ctx.putImageData(imgData, 0, 0);
+      } catch {
+        setCorsFailed(true);
+      }
+    };
+
+    const target = Math.max(0, timeSec);
+    if (Math.abs(v.currentTime - target) > 0.04) {
+      v.currentTime = target;
+    }
+    if (v.readyState >= 2) {
+      drawFrame();
+    }
+    const onSeeked = () => drawFrame();
+    v.addEventListener("seeked", onSeeked);
+    v.addEventListener("loadeddata", onSeeked);
+    return () => {
+      v.removeEventListener("seeked", onSeeked);
+      v.removeEventListener("loadeddata", onSeeked);
+    };
+  }, [src, timeSec, keyColor, strength, corsFailed]);
+
+  if (corsFailed) {
+    return (
+      <OffthreadVideo
+        src={src}
+        startFrom={Math.round(timeSec * 30)}
+        volume={0}
+        style={style}
+      />
+    );
+  }
+
+  return (
+    <>
+      <video
+        ref={videoRef}
+        src={src}
+        crossOrigin="anonymous"
+        muted
+        playsInline
+        preload="auto"
+        style={{ display: "none" }}
+      />
+      <canvas ref={canvasRef} style={style} />
+    </>
+  );
+};
 
 const ClipVisualInner: React.FC<{
   clip: TimelineClip;
@@ -168,16 +279,31 @@ const ClipVisualInner: React.FC<{
             }}
           />
         )}
-        <Img
-          src={mediaUrl}
-          style={{
-            position: "relative",
-            width: "100%",
-            height: "100%",
-            objectFit: clip.fitMode === "fit" ? "contain" : "cover",
-            objectPosition: `${clip.focalPoint.x * 100}% ${clip.focalPoint.y * 100}%`,
-          }}
-        />
+        {clip.chromaKey && clip.chromaKey !== "none" ? (
+          <ChromaKeyImage
+            src={mediaUrl}
+            keyColor={clip.chromaKey === "blue" ? "blue" : "green"}
+            strength={clip.chromaStrength ?? 0.5}
+            style={{
+              position: "relative",
+              width: "100%",
+              height: "100%",
+              objectFit: clip.fitMode === "fit" ? "contain" : "cover",
+              objectPosition: `${clip.focalPoint.x * 100}% ${clip.focalPoint.y * 100}%`,
+            }}
+          />
+        ) : (
+          <Img
+            src={mediaUrl}
+            style={{
+              position: "relative",
+              width: "100%",
+              height: "100%",
+              objectFit: clip.fitMode === "fit" ? "contain" : "cover",
+              objectPosition: `${clip.focalPoint.x * 100}% ${clip.focalPoint.y * 100}%`,
+            }}
+          />
+        )}
         {renderOverlays()}
         {clip.mediaLabel !== "none" && (
           <div
@@ -232,18 +358,33 @@ const ClipVisualInner: React.FC<{
             }}
           />
         )}
-        <OffthreadVideo
-          src={mediaUrl}
-          startFrom={Math.round(clip.trimInSec * fps)}
-          playbackRate={clip.freeze ? 0.0001 : clip.speed}
-          volume={trackMuted || clip.freeze ? 0 : clip.volume}
-          style={{
-            position: "relative",
-            width: "100%",
-            height: "100%",
-            objectFit: clip.fitMode === "fit" ? "contain" : "cover",
-          }}
-        />
+        {clip.chromaKey && clip.chromaKey !== "none" ? (
+          <ChromaKeyVideo
+            src={mediaUrl}
+            timeSec={clip.trimInSec + (clip.freeze ? 0 : localSec * clip.speed)}
+            keyColor={clip.chromaKey === "blue" ? "blue" : "green"}
+            strength={clip.chromaStrength ?? 0.5}
+            style={{
+              position: "relative",
+              width: "100%",
+              height: "100%",
+              objectFit: clip.fitMode === "fit" ? "contain" : "cover",
+            }}
+          />
+        ) : (
+          <OffthreadVideo
+            src={mediaUrl}
+            startFrom={Math.round(clip.trimInSec * fps)}
+            playbackRate={clip.freeze ? 0.0001 : clip.speed}
+            volume={trackMuted || clip.freeze ? 0 : clip.volume}
+            style={{
+              position: "relative",
+              width: "100%",
+              height: "100%",
+              objectFit: clip.fitMode === "fit" ? "contain" : "cover",
+            }}
+          />
+        )}
         {renderOverlays()}
       </div>
     );
@@ -442,17 +583,11 @@ const ClipVisual: React.FC<{
     isTextual ? textAnimationEffect(clip.textAnimation, localSec) : identityEffect(),
   ]);
 
-  const keyId = `ck-${clip.id}`;
   const shId = `sh-${clip.id}`;
-  const useKey =
-    (clip.kind === "image" || clip.kind === "video") &&
-    !!clip.chromaKey &&
-    clip.chromaKey !== "none";
   const useSharpen = !!clip.sharpen && clip.sharpen > 0;
   const live = liveEffectState(clip.liveEffect, localSec, frame);
 
   const filters = [
-    useKey ? `url(#${keyId})` : "",
     clipFilterCss(clip),
     live.filter,
     fx.blur > 0 ? `blur(${fx.blur}px)` : "",
@@ -495,28 +630,15 @@ const ClipVisual: React.FC<{
             : undefined,
       }}
     >
-      {(useKey || useSharpen) && (
+      {useSharpen && (
         <svg width="0" height="0" style={{ position: "absolute" }}>
-          {useKey && (
-            <filter id={keyId} colorInterpolationFilters="sRGB">
-              <feColorMatrix
-                type="matrix"
-                values={chromaKeyMatrix(
-                  clip.chromaKey === "blue" ? "blue" : "green",
-                  clip.chromaStrength ?? 0.5
-                )}
-              />
-            </filter>
-          )}
-          {useSharpen && (
-            <filter id={shId}>
-              <feConvolveMatrix
-                order="3"
-                kernelMatrix={sharpenKernel(clip.sharpen ?? 0)}
-                preserveAlpha="true"
-              />
-            </filter>
-          )}
+          <filter id={shId}>
+            <feConvolveMatrix
+              order="3"
+              kernelMatrix={sharpenKernel(clip.sharpen ?? 0)}
+              preserveAlpha="true"
+            />
+          </filter>
         </svg>
       )}
       <ClipVisualInner

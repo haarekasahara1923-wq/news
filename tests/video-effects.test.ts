@@ -12,7 +12,10 @@ import {
 } from "@/lib/video-timeline/effects";
 import { makeClip, parseSrt } from "@/lib/video-timeline/clip-tools";
 import { detectMediaKind } from "@/lib/upload-client";
-import { removeBackgroundPixels } from "@/lib/video-timeline/bg-remove";
+import {
+  removeBackgroundPixels,
+  removeChromaKeyPixels,
+} from "@/lib/video-timeline/bg-remove";
 import { goonjVideoProjectSchema } from "@/lib/video-timeline/types";
 import { buildStarterVideoProject } from "@/lib/video-timeline/presets";
 
@@ -103,6 +106,18 @@ describe("background removal", () => {
     expect(alphaAt(9, 9)).toBe(0);
     expect(alphaAt(3, 3)).toBeGreaterThan(0); // subject kept
     expect(alphaAt(4, 4)).toBe(255); // enclosed white "eye" is not removed
+  });
+
+  it("removes green-screen pixels while keeping foreground subject opaque", () => {
+    // 2 pixels: [bright green, red subject]
+    const data = new Uint8ClampedArray([
+      10, 230, 15, 255,
+      200, 40, 40, 255,
+    ]);
+    const removed = removeChromaKeyPixels(data, "green", 0.5);
+    expect(removed).toBe(1);
+    expect(data[3]).toBe(0); // green pixel transparent
+    expect(data[7]).toBe(255); // subject pixel stays opaque
   });
 });
 

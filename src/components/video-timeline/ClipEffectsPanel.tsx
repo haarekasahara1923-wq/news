@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import type { BgRemoveMode } from "@/lib/video-timeline/bg-remove";
 import type {
   BlendMode,
   ChromaKey,
@@ -86,7 +87,7 @@ export function ClipEffectsPanel({
   onUpdate: (patch: Partial<TimelineClip>) => void;
   bgTolerance: number;
   onBgToleranceChange: (v: number) => void;
-  onRemoveBackground: () => void;
+  onRemoveBackground: (mode?: BgRemoveMode) => void;
   bgBusy: boolean;
 }) {
   const isMedia = clip.kind === "image" || clip.kind === "video";
@@ -504,14 +505,30 @@ export function ClipEffectsPanel({
                 step={0.01}
                 onChange={onBgToleranceChange}
               />
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
                   disabled={bgBusy}
-                  onClick={onRemoveBackground}
+                  onClick={() => onRemoveBackground("auto")}
                   className="rounded bg-fuchsia-700 px-2.5 py-1.5 font-semibold text-white hover:bg-fuchsia-600 disabled:opacity-50"
                 >
-                  {bgBusy ? "Removing..." : "Remove Background"}
+                  {bgBusy ? "Removing..." : "Remove Plain BG"}
+                </button>
+                <button
+                  type="button"
+                  disabled={bgBusy}
+                  onClick={() => onRemoveBackground("green")}
+                  className="rounded bg-emerald-700 px-2.5 py-1.5 font-semibold text-white hover:bg-emerald-600 disabled:opacity-50"
+                >
+                  Green Screen
+                </button>
+                <button
+                  type="button"
+                  disabled={bgBusy}
+                  onClick={() => onRemoveBackground("blue")}
+                  className="rounded bg-blue-700 px-2.5 py-1.5 font-semibold text-white hover:bg-blue-600 disabled:opacity-50"
+                >
+                  Blue Screen
                 </button>
                 {clip.originalSourceUrl && (
                   <button

@@ -1,17 +1,15 @@
 /**
- * Client-side background removal for plain / solid-colour backgrounds.
+ * Client-side background & chroma-key removal for images.
  *
- * The background colour is estimated from the image border (or supplied by
- * the caller) and flood-filled inwards from every border pixel. Only pixels
- * connected to the border and close to that colour are made transparent, so
- * similar colours inside the subject are kept. The edge is feathered by one
- * pixel to avoid a harsh halo.
- *
- * This is NOT an AI cut-out: busy / photographic backgrounds will not be
- * removed cleanly. For green / blue screens use the Chroma Key option.
+ * Supports:
+ * - "auto": Flood-fills edge-connected plain backgrounds outward-inward.
+ * - "green" / "blue": Removes green-screen / blue-screen pixels across the
+ *   entire image using smooth hue/saturation dominance + despill, without
+ *   blacking out the image.
  */
 
 export type RGB = [number, number, number];
+export type BgRemoveMode = "auto" | "green" | "blue";
 
 export function estimateBorderColor(
   data: Uint8ClampedArray,
@@ -123,7 +121,6 @@ export function removeBackgroundPixels(
     }
   }
 
-  // Feather: kept pixels touching a removed pixel become semi-transparent.
   const edge: number[] = [];
   for (let idx = 0; idx < total; idx++) {
     if (removed[idx]) continue;
@@ -147,45 +144,130 @@ export function removeBackgroundPixels(
   return tail;
 }
 
-function loadImage(url: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => resolve(img);
-    img.onerror = () =>
+/**
+ * Removes green-screen or blue-screen pixels smoothly with colour despill.
+ * `strength` is 0..1 (default ~0.5). Returns count of keyed pixels.
+ */
+export function removeChromaKeyPixels(
+  data: Uint8ClampedArray,
+  key: "green" | "blue",
+  strength = 0.5
+): number {
+  const s = Math.min(1, Math.max(0.05, strength));
+  // Lower threshold when strength is higher
+  const minDiff = Math.round(52 - s * 40); // 12..50
+  const featherSpan = 26;
+  let removed = 0;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    const primary = key === "green" ? g : b;
+    const otherMax = key === "green" ? Math.max(r, b) : Math.max(r, g);
+    const diff = primary - otherMax;
+
+    if (diff > minDiff && primary > 45) {
+      if (diff >= minDiff + featherSpan) {
+        data[i + 3] = 0;
+      } else {
+        const keep = 1 - (diff - minDiff) / featherSpan;
+        data[i + 3] = Math.round(data[i + 3] * Math.max(0, Math.min(1, keep)));
+        // Despill fringe
+        if (key === "green") data[i + 1] = Math.min(g, otherMax + 4);
+        else data[i + 2] = Math.min(b, otherMax + 4);
+      }
+      removed++;
+    }
+  }
+  return removed;
+}
+
+async function loadImageCorsSafe(url: string): Promise<{
+  img: HTMLImageElement;
+  revoke?: () => void;
+}> {
+  if (url.startsWith("data:") || url.startsWith("blob:")) {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Could not load image"));
+      el.src = url;
+    });
+    return { img };
+  }
+
+  try {
+    const resp = await fetch(url, { mode: "cors", cache: "no-store" });
+    if (resp.ok) {
+      const blob = await resp.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => {
+          URL.revokeObjectURL(objUrl);
+          reject(new Error("Could not decode image"));
+        };
+        el.src = objUrl;
+      });
+      return { img, revoke: () => URL.revokeObjectURL(objUrl) };
+    }
+  } catch {
+    // Fall back to direct crossOrigin image load
+  }
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.crossOrigin = "anonymous";
+    el.onload = () => resolve(el);
+    el.onerror = () =>
       reject(new Error("Could not load image (blocked by CORS or invalid URL)"));
-    img.src = url;
+    el.src = url;
   });
+  return { img };
 }
 
 export async function removeBackgroundFromUrl(
   url: string,
   tolerance: number,
-  maxSide = 1800
+  maxSide = 1800,
+  mode: BgRemoveMode = "auto"
 ): Promise<Blob> {
-  const img = await loadImage(url);
-  const ratio = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
-  const w = Math.max(1, Math.round(img.naturalWidth * ratio));
-  const h = Math.max(1, Math.round(img.naturalHeight * ratio));
-  const canvas = document.createElement("canvas");
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas is not available in this browser");
-  ctx.drawImage(img, 0, 0, w, h);
-  const imageData = ctx.getImageData(0, 0, w, h);
-  const removedCount = removeBackgroundPixels(imageData.data, w, h, tolerance);
-  if (removedCount === 0) {
-    throw new Error(
-      "No plain background found around the edges. Try a higher tolerance or use Chroma Key."
-    );
+  const { img, revoke } = await loadImageCorsSafe(url);
+  try {
+    const ratio = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * ratio));
+    const h = Math.max(1, Math.round(img.naturalHeight * ratio));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas is not available in this browser");
+    ctx.drawImage(img, 0, 0, w, h);
+    const imageData = ctx.getImageData(0, 0, w, h);
+
+    const removedCount =
+      mode === "green" || mode === "blue"
+        ? removeChromaKeyPixels(imageData.data, mode, tolerance)
+        : removeBackgroundPixels(imageData.data, w, h, tolerance);
+
+    if (removedCount === 0) {
+      throw new Error(
+        mode === "auto"
+          ? "No plain background found around the edges. Try a higher tolerance or Green/Blue Screen."
+          : `No ${mode} screen pixels detected. Try increasing strength.`
+      );
+    }
+    ctx.putImageData(imageData, 0, 0);
+    return await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (blob) =>
+          blob ? resolve(blob) : reject(new Error("Could not encode PNG")),
+        "image/png"
+      );
+    });
+  } finally {
+    revoke?.();
   }
-  ctx.putImageData(imageData, 0, 0);
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) =>
-        blob ? resolve(blob) : reject(new Error("Could not encode PNG")),
-      "image/png"
-    );
-  });
 }

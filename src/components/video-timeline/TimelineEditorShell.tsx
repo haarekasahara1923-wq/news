@@ -70,7 +70,10 @@ import {
   reframeVideoProject,
 } from "@/lib/video-timeline/presets";
 import { uploadFileToCloudinary } from "@/lib/upload-client";
-import { removeBackgroundFromUrl } from "@/lib/video-timeline/bg-remove";
+import {
+  removeBackgroundFromUrl,
+  type BgRemoveMode,
+} from "@/lib/video-timeline/bg-remove";
 import {
   TEXT_ANIMATION_OPTIONS,
   TEXT_EFFECT_OPTIONS,
@@ -468,13 +471,17 @@ export function TimelineEditorShell({
   );
 
   const handleRemoveBackground = useCallback(
-    async (clip: TimelineClip | null) => {
+    async (clip: TimelineClip | null, mode: BgRemoveMode = "auto") => {
       if (!clip || clip.kind !== "image") return;
       setBgBusy(true);
-      setStatusNote("Removing background...");
+      setStatusNote(
+        mode === "auto"
+          ? "Removing plain background..."
+          : `Removing ${mode} screen...`
+      );
       try {
         const src = clip.originalSourceUrl ?? clip.sourceUrl;
-        const blob = await removeBackgroundFromUrl(src, bgTolerance);
+        const blob = await removeBackgroundFromUrl(src, bgTolerance, 1800, mode);
         const file = new File([blob], `cutout-${Date.now()}.png`, {
           type: "image/png",
         });
@@ -1296,7 +1303,7 @@ export function TimelineEditorShell({
   };
 
   const dims = getVideoDimensions(project.meta.ratio);
-  const previewMaxH = 270;
+  const previewMaxH = 380;
   const previewScale = previewMaxH / dims.height;
   const previewW = Math.round(dims.width * previewScale);
   const previewH = Math.round(dims.height * previewScale);
@@ -1526,7 +1533,7 @@ export function TimelineEditorShell({
       </header>
 
       {/* Upper Stage: Remotion Player + Konva Overlay | Desktop Inspector */}
-      <div className="grid min-h-0 grid-cols-1 lg:h-[400px] lg:grid-cols-12 lg:overflow-hidden">
+      <div className="grid min-h-0 grid-cols-1 lg:h-[470px] lg:grid-cols-12 lg:overflow-hidden">
         <div className="relative flex flex-col items-center justify-center bg-slate-950 p-2 lg:col-span-6 lg:h-full lg:overflow-hidden">
           <div
             className="relative overflow-hidden rounded-lg shadow-2xl ring-1 ring-slate-800"
@@ -1700,7 +1707,7 @@ export function TimelineEditorShell({
             textFocusTick={textFocusTick}
             bgTolerance={bgTolerance}
             onBgToleranceChange={setBgTolerance}
-            onRemoveBackground={() => handleRemoveBackground(selectedClip)}
+            onRemoveBackground={(mode) => handleRemoveBackground(selectedClip, mode)}
             bgBusy={bgBusy}
             projectPanel={projectPanel}
             onUpdate={(patch) =>
@@ -1892,7 +1899,7 @@ export function TimelineEditorShell({
       {/* Multi-track Timeline (Touch-first horizontal scroll + pinch zoom) */}
       <div
         ref={timelineScrollRef}
-        className="relative h-[340px] overflow-auto bg-slate-950"
+        className="relative h-[280px] overflow-auto bg-slate-950"
         onTouchMove={(e) => {
           if (e.touches.length === 2) {
             const dx = e.touches[0].clientX - e.touches[1].clientX;
@@ -2321,7 +2328,7 @@ export function TimelineEditorShell({
               textFocusTick={textFocusTick}
               bgTolerance={bgTolerance}
               onBgToleranceChange={setBgTolerance}
-              onRemoveBackground={() => handleRemoveBackground(selectedClip)}
+              onRemoveBackground={(mode) => handleRemoveBackground(selectedClip, mode)}
               bgBusy={bgBusy}
               projectPanel={projectPanel}
               onUpdate={(patch) =>
@@ -2520,7 +2527,7 @@ function ClipInspector({
   textFocusTick?: number;
   bgTolerance: number;
   onBgToleranceChange: (v: number) => void;
-  onRemoveBackground: () => void;
+  onRemoveBackground: (mode?: BgRemoveMode) => void;
   bgBusy: boolean;
   projectPanel: React.ReactNode;
 }) {

@@ -72,6 +72,10 @@ import {
   resizeDesignToRatio,
 } from "@/lib/design-engine/presets";
 import { uploadFileToCloudinary } from "@/lib/upload-client";
+import {
+  removeBackgroundFromUrl,
+  type BgRemoveMode,
+} from "@/lib/video-timeline/bg-remove";
 
 const DEFAULT_FONTS = [
   "Noto Sans Devanagari",
@@ -602,6 +606,9 @@ export default function KonvaCanvasEditor({
   const [dragLayerId, setDragLayerId] = useState<string | null>(null);
   const [showMoreTools, setShowMoreTools] = useState(false);
   const [showCropPanel, setShowCropPanel] = useState(false);
+  const [bgTolerance, setBgTolerance] = useState(0.2);
+  const [bgBusy, setBgBusy] = useState(false);
+  const [origImgSrcMap, setOrigImgSrcMap] = useState<Record<string, string>>({});
   const [customFonts, setCustomFonts] = useState<string[]>(DEFAULT_FONTS);
   const [newFontInput, setNewFontInput] = useState("");
   const pinchDistRef = useRef<number | null>(null);
@@ -638,10 +645,10 @@ export default function KonvaCanvasEditor({
     (w = design.width, h = design.height) => {
       const el = containerRef.current;
       if (!el) return;
-      const pad = 40;
-      const availW = Math.max(260, el.clientWidth - pad);
-      const availH = Math.max(260, el.clientHeight - pad);
-      const nextZoom = Math.min(availW / w, availH / h, 1);
+      const pad = 16;
+      const availW = Math.max(280, el.clientWidth - pad);
+      const availH = Math.max(300, el.clientHeight - pad);
+      const nextZoom = Math.min(availW / w, availH / h, 1.25);
       setZoom(Number(nextZoom.toFixed(2)));
       setStagePos({ x: 0, y: 0 });
     },
@@ -700,6 +707,15 @@ export default function KonvaCanvasEditor({
       return;
     }
 
+    if (showCropPanel && layer.type === "image") {
+      const cropNode = stage.findOne("#crop-handle-box");
+      if (cropNode) {
+        tr.nodes([cropNode]);
+        tr.getLayer()?.batchDraw();
+        return;
+      }
+    }
+
     const node = stage.findOne(`#${selectedId}`);
     if (node) {
       tr.nodes([node]);
@@ -707,7 +723,7 @@ export default function KonvaCanvasEditor({
     } else {
       tr.nodes([]);
     }
-  }, [selectedId, design.layers, toolMode]);
+  }, [selectedId, design.layers, toolMode, showCropPanel]);
 
   const historyRef = useRef<GoonjDesign[]>([initialDesign]);
   const historyIdxRef = useRef<number>(0);
@@ -1066,6 +1082,40 @@ export default function KonvaCanvasEditor({
       setStatusNote(err instanceof Error ? err.message : "Image upload failed");
     } finally {
       setUploadingImage(false);
+    }
+  };
+
+  const handleRemoveImageBg = async (
+    layer: ImageLayer,
+    mode: BgRemoveMode
+  ) => {
+    setBgBusy(true);
+    setStatusNote(
+      mode === "auto"
+        ? "Removing plain background..."
+        : `Removing ${mode} screen...`
+    );
+    try {
+      const origUrl = origImgSrcMap[layer.id] ?? layer.src;
+      const blob = await removeBackgroundFromUrl(
+        origUrl,
+        bgTolerance,
+        1800,
+        mode
+      );
+      const file = new File([blob], `cutout-${Date.now()}.png`, {
+        type: "image/png",
+      });
+      const uploaded = await uploadFileToCloudinary({ file });
+      setOrigImgSrcMap((prev) => ({ ...prev, [layer.id]: origUrl }));
+      updateLayer(layer.id, { src: uploaded.secureUrl });
+      setStatusNote("Background removed — click Restore to undo");
+    } catch (err) {
+      setStatusNote(
+        err instanceof Error ? err.message : "Background removal failed"
+      );
+    } finally {
+      setBgBusy(false);
     }
   };
 
@@ -1625,7 +1675,7 @@ export default function KonvaCanvasEditor({
         <aside
           className={`${
             mobileSubTab !== "inspector" ? "flex" : "hidden"
-          } order-3 lg:order-1 lg:col-span-3 lg:flex min-h-0 flex-col border-r border-slate-800 bg-slate-900/70`}
+          } order-3 lg:order-1 lg:col-span-2 lg:flex min-h-0 flex-col border-r border-slate-800 bg-slate-900/70`}
         >
           <div className="hidden lg:grid grid-cols-4 border-b border-slate-800 text-[11px] font-medium">
             {[
@@ -2000,7 +2050,7 @@ export default function KonvaCanvasEditor({
           onTouchEnd={() => {
             pinchDistRef.current = null;
           }}
-          className="order-1 lg:order-2 lg:col-span-6 relative flex min-h-[44vh] flex-col items-center justify-center overflow-auto bg-slate-950 p-2"
+          className="order-1 lg:order-2 lg:col-span-7 relative flex min-h-[54vh] lg:min-h-[calc(100vh-110px)] flex-col items-center justify-center overflow-auto bg-slate-950 p-2"
         >
           {/* Floating Quick-Tools Bar when Image, Shape, or Text is clicked */}
           {selectedLayer && (
@@ -2029,7 +2079,23 @@ export default function KonvaCanvasEditor({
                       showCropPanel ? "bg-amber-600 text-white" : "bg-slate-800"
                     }`}
                   >
-                    Crop
+                    {showCropPanel ? "Done Crop" : "Crop (Mouse)"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bgBusy}
+                    onClick={() => handleRemoveImageBg(selectedLayer, "auto")}
+                    className="shrink-0 rounded bg-fuchsia-700 px-2 py-1 text-white hover:bg-fuchsia-600 disabled:opacity-50"
+                  >
+                    {bgBusy ? "Removing..." : "BG Remove"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bgBusy}
+                    onClick={() => handleRemoveImageBg(selectedLayer, "green")}
+                    className="shrink-0 rounded bg-emerald-700 px-2 py-1 text-white hover:bg-emerald-600 disabled:opacity-50"
+                  >
+                    Green Screen
                   </button>
                   <button
                     type="button"
@@ -2423,9 +2489,121 @@ export default function KonvaCanvasEditor({
                   />
                 )}
 
+                {showCropPanel &&
+                  selectedLayer?.type === "image" &&
+                  !selectedLayer.locked && (
+                    <Rect
+                      id="crop-handle-box"
+                      x={
+                        selectedLayer.x +
+                        (selectedLayer.crop?.xPct ?? 0) * selectedLayer.width
+                      }
+                      y={
+                        selectedLayer.y +
+                        (selectedLayer.crop?.yPct ?? 0) * selectedLayer.height
+                      }
+                      width={Math.max(
+                        20,
+                        (selectedLayer.crop?.wPct ?? 1) * selectedLayer.width
+                      )}
+                      height={Math.max(
+                        20,
+                        (selectedLayer.crop?.hPct ?? 1) * selectedLayer.height
+                      )}
+                      stroke="#F59E0B"
+                      strokeWidth={3}
+                      dash={[8, 4]}
+                      fill="rgba(245, 158, 11, 0.12)"
+                      draggable
+                      onDragEnd={(e) => {
+                        const cw = Math.max(
+                          20,
+                          (selectedLayer.crop?.wPct ?? 1) * selectedLayer.width
+                        );
+                        const ch = Math.max(
+                          20,
+                          (selectedLayer.crop?.hPct ?? 1) * selectedLayer.height
+                        );
+                        const cx = Math.max(
+                          selectedLayer.x,
+                          Math.min(
+                            e.target.x(),
+                            selectedLayer.x + selectedLayer.width - cw
+                          )
+                        );
+                        const cy = Math.max(
+                          selectedLayer.y,
+                          Math.min(
+                            e.target.y(),
+                            selectedLayer.y + selectedLayer.height - ch
+                          )
+                        );
+                        updateLayer(selectedLayer.id, {
+                          crop: {
+                            xPct: Number(
+                              ((cx - selectedLayer.x) / selectedLayer.width).toFixed(3)
+                            ),
+                            yPct: Number(
+                              ((cy - selectedLayer.y) / selectedLayer.height).toFixed(3)
+                            ),
+                            wPct: Number((cw / selectedLayer.width).toFixed(3)),
+                            hPct: Number((ch / selectedLayer.height).toFixed(3)),
+                          },
+                        });
+                      }}
+                      onTransformEnd={(e) => {
+                        const n = e.target;
+                        const sx = n.scaleX();
+                        const sy = n.scaleY();
+                        n.scaleX(1);
+                        n.scaleY(1);
+                        const cx = Math.max(
+                          selectedLayer.x,
+                          Math.min(
+                            n.x(),
+                            selectedLayer.x + selectedLayer.width - 20
+                          )
+                        );
+                        const cy = Math.max(
+                          selectedLayer.y,
+                          Math.min(
+                            n.y(),
+                            selectedLayer.y + selectedLayer.height - 20
+                          )
+                        );
+                        const cw = Math.max(
+                          20,
+                          Math.min(
+                            n.width() * sx,
+                            selectedLayer.x + selectedLayer.width - cx
+                          )
+                        );
+                        const ch = Math.max(
+                          20,
+                          Math.min(
+                            n.height() * sy,
+                            selectedLayer.y + selectedLayer.height - cy
+                          )
+                        );
+                        updateLayer(selectedLayer.id, {
+                          crop: {
+                            xPct: Number(
+                              ((cx - selectedLayer.x) / selectedLayer.width).toFixed(3)
+                            ),
+                            yPct: Number(
+                              ((cy - selectedLayer.y) / selectedLayer.height).toFixed(3)
+                            ),
+                            wPct: Number((cw / selectedLayer.width).toFixed(3)),
+                            hPct: Number((ch / selectedLayer.height).toFixed(3)),
+                          },
+                        });
+                      }}
+                    />
+                  )}
+
                 <Transformer
                   ref={transformerRef}
-                  rotateEnabled
+                  rotateEnabled={!showCropPanel}
                   keepRatio={false}
                   boundBoxFunc={(oldBox, newBox) => {
                     if (newBox.width < 16 || newBox.height < 16) return oldBox;
@@ -3345,6 +3523,66 @@ export default function KonvaCanvasEditor({
 
                 {selectedLayer.type === "image" && (
                   <div className="space-y-2.5">
+                    <div className="space-y-1.5 rounded border border-fuchsia-500/30 bg-fuchsia-950/20 p-2">
+                      <span className="font-semibold text-fuchsia-300">
+                        Background &amp; Green Screen Remover
+                      </span>
+                      <label className="block space-y-0.5">
+                        <span className="flex justify-between text-[10px] text-slate-400">
+                          <span>Tolerance / Strength</span>
+                          <span>{Math.round(bgTolerance * 100)}%</span>
+                        </span>
+                        <input
+                          type="range"
+                          min={0.05}
+                          max={0.65}
+                          step={0.02}
+                          value={bgTolerance}
+                          onChange={(e) => setBgTolerance(Number(e.target.value))}
+                          className="w-full"
+                        />
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          disabled={bgBusy}
+                          onClick={() => handleRemoveImageBg(selectedLayer, "auto")}
+                          className="rounded bg-fuchsia-700 px-2 py-1 text-[11px] font-semibold text-white hover:bg-fuchsia-600 disabled:opacity-50"
+                        >
+                          {bgBusy ? "Working..." : "Plain BG"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={bgBusy}
+                          onClick={() => handleRemoveImageBg(selectedLayer, "green")}
+                          className="rounded bg-emerald-700 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-600 disabled:opacity-50"
+                        >
+                          Green Screen
+                        </button>
+                        <button
+                          type="button"
+                          disabled={bgBusy}
+                          onClick={() => handleRemoveImageBg(selectedLayer, "blue")}
+                          className="rounded bg-blue-700 px-2 py-1 text-[11px] font-semibold text-white hover:bg-blue-600 disabled:opacity-50"
+                        >
+                          Blue Screen
+                        </button>
+                        {origImgSrcMap[selectedLayer.id] && (
+                          <button
+                            type="button"
+                            disabled={bgBusy}
+                            onClick={() => {
+                              const orig = origImgSrcMap[selectedLayer.id];
+                              updateLayer(selectedLayer.id, { src: orig });
+                              setStatusNote("Restored original image");
+                            }}
+                            className="rounded bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+                          >
+                            Restore
+                          </button>
+                        )}
+                      </div>
+                    </div>
                     {(showCropPanel || selectedLayer.crop) && (
                       <div className="space-y-1.5 rounded border border-amber-500/40 bg-amber-950/20 p-2">
                         <div className="flex items-center justify-between">
