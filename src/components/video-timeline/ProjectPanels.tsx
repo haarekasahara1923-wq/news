@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Clock, FilePlus2, Film, X } from "lucide-react";
+import { Clock, FilePlus2, Film, Trash2, X } from "lucide-react";
 import {
   VIDEO_TEMPLATE_PRESETS,
 } from "@/lib/video-timeline/presets";
@@ -62,6 +62,8 @@ function RecentVideosModalBody({
   const [rows, setRows] = useState<RecentVideoRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -114,19 +116,85 @@ function RecentVideosModalBody({
             No saved videos yet. Create one with “New Video”.
           </p>
         )}
+        {!loading && !err && rows.length > 0 && (
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedIds((prev) =>
+                  prev.length === rows.length ? [] : rows.map((r) => r.id)
+                )
+              }
+              className="text-[11px] text-sky-400 hover:underline"
+            >
+              {selectedIds.length === rows.length ? "Clear Selection" : "Select All"}
+            </button>
+            {selectedIds.length > 0 && (
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={async () => {
+                  setDeleting(true);
+                  setErr(null);
+                  try {
+                    const res = await fetch("/api/video-projects", {
+                      method: "DELETE",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ ids: selectedIds }),
+                    });
+                    if (!res.ok) throw new Error("Failed to delete selected videos");
+                    setRows((prev) =>
+                      prev.filter((r) => !selectedIds.includes(r.id))
+                    );
+                    setSelectedIds([]);
+                  } catch (e: unknown) {
+                    setErr(
+                      e instanceof Error ? e.message : "Bulk delete failed"
+                    );
+                  } finally {
+                    setDeleting(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-600 disabled:opacity-50"
+              >
+                <Trash2 className="h-3 w-3" />
+                {deleting
+                  ? "Deleting..."
+                  : `Delete Selected (${selectedIds.length})`}
+              </button>
+            )}
+          </div>
+        )}
         <ul className="max-h-80 space-y-1.5 overflow-y-auto">
           {rows.map((row, i) => {
             const isCurrent = row.id === currentId;
+            const checked = selectedIds.includes(row.id);
             return (
-              <li key={row.id}>
+              <li
+                key={row.id}
+                className={`flex items-center gap-2 rounded border px-2.5 py-2 ${
+                  isCurrent
+                    ? "border-cyan-600 bg-cyan-950/30"
+                    : "border-slate-700 bg-slate-800/50"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={(e) =>
+                    setSelectedIds((prev) =>
+                      e.target.checked
+                        ? [...prev, row.id]
+                        : prev.filter((id) => id !== row.id)
+                    )
+                  }
+                  aria-label={`Select ${rowTitle(row)}`}
+                  className="h-4 w-4 shrink-0 cursor-pointer accent-rose-500"
+                />
                 <button
                   type="button"
                   onClick={() => onOpen(row)}
-                  className={`flex w-full items-center gap-3 rounded border px-3 py-2 text-left hover:bg-slate-800 ${
-                    isCurrent
-                      ? "border-cyan-600 bg-cyan-950/30"
-                      : "border-slate-700 bg-slate-800/50"
-                  }`}
+                  className="flex min-w-0 flex-1 items-center gap-3 text-left hover:opacity-90"
                 >
                   <Film className="h-5 w-5 shrink-0 text-sky-400" />
                   <span className="min-w-0 flex-1">

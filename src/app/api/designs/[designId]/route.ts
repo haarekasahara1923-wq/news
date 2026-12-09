@@ -123,3 +123,18 @@ export async function PATCH(
     return authErrorResponse(error);
   }
 }
+
+export async function DELETE(
+  _req: Request,
+  { params }: { params: Promise<{ designId: string }> }
+) {
+  try {
+    await requireApiUser("admin");
+    const { designId } = await params;
+    const db = getDb();
+    await db.delete(designs).where(eq(designs.id, designId));
+    return NextResponse.json({ deletedId: designId });
+  } catch (error) {
+    return authErrorResponse(error);
+  }
+}

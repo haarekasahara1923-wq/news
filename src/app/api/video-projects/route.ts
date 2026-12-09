@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { requireApiUser } from "@/lib/auth-guard";
 import {
@@ -185,6 +185,31 @@ export async function POST(req: Request) {
     });
 
     return NextResponse.json({ videoProject: created }, { status: 201 });
+  } catch (error) {
+    return authErrorResponse(error);
+  }
+}
+
+const bulkDeleteVideoSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(100),
+});
+
+export async function DELETE(req: Request) {
+  try {
+    await requireApiUser("admin");
+    const body = await req.json();
+    const parsed = bulkDeleteVideoSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Provide at least one video project id" },
+        { status: 400 }
+      );
+    }
+    const db = getDb();
+    await db
+      .delete(videoProjects)
+      .where(inArray(videoProjects.id, parsed.data.ids));
+    return NextResponse.json({ deletedIds: parsed.data.ids });
   } catch (error) {
     return authErrorResponse(error);
   }

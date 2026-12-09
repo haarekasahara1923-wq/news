@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { requireApiUser } from "@/lib/auth-guard";
 import {
@@ -171,6 +171,29 @@ export async function POST(req: Request) {
     });
 
     return NextResponse.json({ design: created }, { status: 201 });
+  } catch (error) {
+    return authErrorResponse(error);
+  }
+}
+
+const bulkDeleteSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(100),
+});
+
+export async function DELETE(req: Request) {
+  try {
+    await requireApiUser("admin");
+    const body = await req.json();
+    const parsed = bulkDeleteSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Provide at least one design id" },
+        { status: 400 }
+      );
+    }
+    const db = getDb();
+    await db.delete(designs).where(inArray(designs.id, parsed.data.ids));
+    return NextResponse.json({ deletedIds: parsed.data.ids });
   } catch (error) {
     return authErrorResponse(error);
   }

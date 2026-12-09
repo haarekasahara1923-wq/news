@@ -253,6 +253,31 @@ export function DesignEditorShell({ projectId }: { projectId: string }) {
     }
   };
 
+  const handleDeleteDesigns = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    const res = await fetch("/api/designs", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    });
+    if (!res.ok) throw new Error("Failed to delete selected flyers");
+    const remaining = designs.filter((d) => !ids.includes(d.id));
+    if (remaining.length > 0) {
+      setDesigns(remaining);
+      if (activeDesignId && ids.includes(activeDesignId)) {
+        const next = remaining[0];
+        const parsed = goonjDesignSchema.safeParse(next.json);
+        if (parsed.success) {
+          setActiveDesignId(next.id);
+          setActiveJson(parsed.data);
+        }
+      }
+    } else {
+      setDesigns([]);
+      await handleCreateNew("flyer", "1:1");
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex h-[calc(100vh-56px)] items-center justify-center bg-slate-950 text-sm text-slate-300">
@@ -290,7 +315,7 @@ export function DesignEditorShell({ projectId }: { projectId: string }) {
           </Link>
           <span className="hidden md:inline-flex items-center gap-1 font-semibold text-sky-400">
             <Sparkles className="h-3.5 w-3.5" />
-            Goonj Canvas Studio
+            My Portal Canvas Studio
           </span>
         </div>
 
@@ -433,11 +458,13 @@ export function DesignEditorShell({ projectId }: { projectId: string }) {
 
       <KonvaCanvasEditor
         key={activeDesignId}
+        projectId={projectId}
         designId={activeDesignId}
         initialDesign={activeJson}
         newsBindings={newsBindings}
         savingState={savingState}
         savedDesigns={designs}
+        onDeleteDesigns={handleDeleteDesigns}
         onSelectSavedDesign={(id) => {
           const found = designs.find((d) => d.id === id);
           if (found) {

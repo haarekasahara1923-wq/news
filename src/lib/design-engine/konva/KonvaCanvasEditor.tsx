@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import type Konva from "konva";
 import QRCode from "qrcode";
 import {
@@ -31,6 +32,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  Film,
   Grid,
   GripVertical,
   Hand,
@@ -46,6 +48,7 @@ import {
   Redo2,
   Replace,
   Save,
+  Shapes,
   Trash2,
   Type,
   Undo2,
@@ -76,6 +79,9 @@ import {
   removeBackgroundFromUrl,
   type BgRemoveMode,
 } from "@/lib/video-timeline/bg-remove";
+import { buildStarterVideoProject } from "@/lib/video-timeline/presets";
+import { recomputeProjectDuration } from "@/lib/video-timeline/ops";
+import type { TimelineClip, VideoRatio } from "@/lib/video-timeline/types";
 
 const DEFAULT_FONTS = [
   "Noto Sans Devanagari",
@@ -568,6 +574,7 @@ export interface SavedDesignSummary {
 }
 
 export interface KonvaCanvasEditorProps {
+  projectId?: string;
   designId: string;
   initialDesign: GoonjDesign;
   newsBindings?: Record<string, string | undefined>;
@@ -575,11 +582,21 @@ export interface KonvaCanvasEditorProps {
   savedDesigns?: SavedDesignSummary[];
   onSelectSavedDesign?: (id: string) => void;
   onSaveAsNewFlyer?: (design: GoonjDesign) => Promise<void>;
+  onDeleteDesigns?: (ids: string[]) => Promise<void>;
   onAutosave: (design: GoonjDesign) => void;
   onSaveVersion: (design: GoonjDesign) => Promise<void>;
 }
 
+interface CustomTemplateItem {
+  id: string;
+  name: string;
+  design: GoonjDesign;
+}
+
+const CUSTOM_TEMPLATES_KEY = "myportal:customFlyerTemplates";
+
 export default function KonvaCanvasEditor({
+  projectId,
   designId,
   initialDesign,
   newsBindings = {},
@@ -587,9 +604,11 @@ export default function KonvaCanvasEditor({
   savedDesigns = [],
   onSelectSavedDesign,
   onSaveAsNewFlyer,
+  onDeleteDesigns,
   onAutosave,
   onSaveVersion,
 }: KonvaCanvasEditorProps) {
+  const router = useRouter();
   const [design, setDesign] = useState<GoonjDesign>(initialDesign);
   const [history, setHistory] = useState<GoonjDesign[]>([initialDesign]);
   const [historyIdx, setHistoryIdx] = useState<number>(0);
@@ -598,10 +617,10 @@ export default function KonvaCanvasEditor({
   );
   const [toolMode, setToolMode] = useState<"select" | "pan">("select");
   const [leftTab, setLeftTab] = useState<
-    "layers" | "templates" | "brand" | "gallery"
-  >("layers");
+    "elements" | "layers" | "templates" | "brand" | "gallery"
+  >("elements");
   const [mobileSubTab, setMobileSubTab] = useState<
-    "inspector" | "layers" | "templates" | "brand" | "gallery"
+    "inspector" | "elements" | "layers" | "templates" | "brand" | "gallery"
   >("inspector");
   const [dragLayerId, setDragLayerId] = useState<string | null>(null);
   const [showMoreTools, setShowMoreTools] = useState(false);
@@ -609,6 +628,25 @@ export default function KonvaCanvasEditor({
   const [bgTolerance, setBgTolerance] = useState(0.2);
   const [bgBusy, setBgBusy] = useState(false);
   const [origImgSrcMap, setOrigImgSrcMap] = useState<Record<string, string>>({});
+  const [selectedSavedIds, setSelectedSavedIds] = useState<string[]>([]);
+  const [deletingSaved, setDeletingSaved] = useState(false);
+  const [makingVideo, setMakingVideo] = useState(false);
+  const [customTemplates, setCustomTemplates] = useState<CustomTemplateItem[]>(
+    () => {
+      if (typeof window === "undefined") return [];
+      try {
+        const raw = window.localStorage.getItem(CUSTOM_TEMPLATES_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as CustomTemplateItem[];
+          return Array.isArray(parsed) ? parsed : [];
+        }
+      } catch {
+        /* ignore */
+      }
+      return [];
+    }
+  );
+  const [customTemplateName, setCustomTemplateName] = useState("");
   const [customFonts, setCustomFonts] = useState<string[]>(DEFAULT_FONTS);
   const [newFontInput, setNewFontInput] = useState("");
   const pinchDistRef = useRef<number | null>(null);
@@ -1392,10 +1430,237 @@ export default function KonvaCanvasEditor({
     [design.layers, selectedId]
   );
 
+  const handleSaveCustomTemplate = () => {
+    const label =
+      customTemplateName.trim() ||
+      `Template ${customTemplates.length + 1} (${design.ratio})`;
+    const item: CustomTemplateItem = {
+      id: `tpl-${Date.now().toString(36)}`,
+      name: label,
+      design: JSON.parse(JSON.stringify(design)) as GoonjDesign,
+    };
+    const next = [item, ...customTemplates].slice(0, 30);
+    setCustomTemplates(next);
+    setCustomTemplateName("");
+    try {
+      window.localStorage.setItem(CUSTOM_TEMPLATES_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+    setStatusNote(`Saved custom template "${label}"`);
+  };
+
+  const handleDeleteCustomTemplate = (tplId: string) => {
+    const next = customTemplates.filter((t) => t.id !== tplId);
+    setCustomTemplates(next);
+    try {
+      window.localStorage.setItem(CUSTOM_TEMPLATES_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const handleSendToVideoEditor = async (overrideRatio?: VideoRatio) => {
+    setMakingVideo(true);
+    setStatusNote("Converting design to Video Timeline...");
+    try {
+      let targetLegacyId = projectId;
+      if (!targetLegacyId) {
+        const pr = await fetch("/api/projects", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: "Canva Video Project" }),
+        });
+        const pd = (await pr.json()) as { project?: { id: string }; id?: string };
+        targetLegacyId = pd.project?.id ?? pd.id;
+      }
+      if (!targetLegacyId) throw new Error("Could not create project");
+
+      const ratio: VideoRatio =
+        overrideRatio ??
+        (design.ratio === "16:9"
+          ? "16:9"
+          : design.ratio === "1:1"
+          ? "1:1"
+          : design.width > design.height
+          ? "16:9"
+          : "9:16");
+
+      const base = buildStarterVideoProject({ ratio, title: "Animated Design Video" });
+      const clips: TimelineClip[] = [];
+      for (const l of design.layers) {
+        if (!l.visible) continue;
+        if (l.type === "image" && l.src && !l.src.includes("{{")) {
+          clips.push({
+            id: `vid-img-${l.id}`,
+            trackId: "track-overlay",
+            kind: "image",
+            name: l.name || "Image",
+            startSec: 0,
+            durationSec: 5,
+            sourceUrl: l.src,
+            proxyUrl: l.src,
+            cloudinaryPublicId: "",
+            trimInSec: 0,
+            trimOutSec: 0,
+            speed: 1,
+            volume: 1,
+            fadeInSec: 0.3,
+            fadeOutSec: 0,
+            autoDucking: false,
+            fitMode: l.fitMode === "fit" ? "fit" : "fill",
+            focalPoint: l.focalPoint ?? { x: 0.5, y: 0.5 },
+            transform: {
+              x: Math.round(l.x),
+              y: Math.round(l.y),
+              width: Math.round(l.width),
+              height: Math.round(l.height),
+              scale: 1,
+              rotation: Math.round(l.rotation),
+              opacity: l.opacity ?? 1,
+            },
+            keyframes: [],
+            transitionIn: "fade",
+            transitionOut: "none",
+            text: "",
+            fontFamily: "Noto Sans Devanagari",
+            fontSize: 36,
+            fill: "#FFFFFF",
+            bgColor: "",
+            align: "left",
+            textAnimation: "none",
+            mediaLabel: "none",
+            blurRadius: 18,
+            locked: false,
+            hidden: false,
+          });
+        } else if (l.type === "text" || l.type === "badge") {
+          clips.push({
+            id: `vid-txt-${l.id}`,
+            trackId: "track-text",
+            kind: l.type === "badge" ? "badge" : "text",
+            name: l.name || "Text",
+            startSec: 0,
+            durationSec: 5,
+            sourceUrl: "",
+            proxyUrl: "",
+            cloudinaryPublicId: "",
+            trimInSec: 0,
+            trimOutSec: 0,
+            speed: 1,
+            volume: 1,
+            fadeInSec: 0.2,
+            fadeOutSec: 0,
+            autoDucking: false,
+            fitMode: "fill",
+            focalPoint: { x: 0.5, y: 0.5 },
+            transform: {
+              x: Math.round(l.x),
+              y: Math.round(l.y),
+              width: Math.round(l.width),
+              height: Math.round(l.height),
+              scale: 1,
+              rotation: Math.round(l.rotation),
+              opacity: l.opacity ?? 1,
+            },
+            keyframes: [],
+            transitionIn: "none",
+            transitionOut: "none",
+            text: l.text,
+            fontFamily: l.type === "text" ? l.fontFamily : "Noto Sans Devanagari",
+            fontSize: Math.round(l.fontSize),
+            fill: l.type === "text" ? l.fill : l.textColor,
+            bgColor: l.type === "badge" ? l.fill : "",
+            align: l.type === "text" ? l.align : "center",
+            textAnimation: "fade",
+            mediaLabel: "none",
+            blurRadius: 18,
+            locked: false,
+            hidden: false,
+          });
+        } else if (l.type === "shape") {
+          clips.push({
+            id: `vid-shp-${l.id}`,
+            trackId: "track-overlay",
+            kind: "shape",
+            name: l.name || "Shape",
+            startSec: 0,
+            durationSec: 5,
+            sourceUrl: "",
+            proxyUrl: "",
+            cloudinaryPublicId: "",
+            trimInSec: 0,
+            trimOutSec: 0,
+            speed: 1,
+            volume: 1,
+            fadeInSec: 0,
+            fadeOutSec: 0,
+            autoDucking: false,
+            fitMode: "fill",
+            focalPoint: { x: 0.5, y: 0.5 },
+            transform: {
+              x: Math.round(l.x),
+              y: Math.round(l.y),
+              width: Math.round(l.width),
+              height: Math.round(l.height),
+              scale: 1,
+              rotation: Math.round(l.rotation),
+              opacity: l.opacity ?? 1,
+            },
+            keyframes: [],
+            transitionIn: "none",
+            transitionOut: "none",
+            text: "",
+            fontFamily: "Noto Sans Devanagari",
+            fontSize: 36,
+            fill: l.fill,
+            bgColor: "",
+            align: "center",
+            textAnimation: "none",
+            mediaLabel: "none",
+            blurRadius: 18,
+            locked: false,
+            hidden: false,
+            shapeType: l.shapeKind === "circle" ? "circle" : l.shapeKind === "star" ? "star" : l.shapeKind === "triangle" ? "triangle" : l.shapeKind === "arrow" ? "arrow" : l.shapeKind === "line" ? "line" : "rect",
+          });
+        }
+      }
+
+      const videoProj = recomputeProjectDuration({
+        ...base,
+        meta: {
+          ...base.meta,
+          background: design.background.color || "#090D16",
+          backgroundImage:
+            design.background.type === "image" ? design.background.imageUrl : undefined,
+          tickerText: "",
+          location: "",
+        },
+        clips,
+      });
+
+      const res = await fetch("/api/video-projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          legacyProjectId: targetLegacyId,
+          ratio,
+          json: videoProj,
+        }),
+      });
+      if (!res.ok) throw new Error("Could not create video timeline");
+      router.push(`/editor/${targetLegacyId}/timeline`);
+    } catch (err) {
+      setStatusNote(err instanceof Error ? err.message : "Failed to open Video Editor");
+      setMakingVideo(false);
+    }
+  };
+
   const editingTextLayer = useMemo(
     () =>
       design.layers.find(
-        (l): l is TextLayer => l.id === editingTextId && l.type === "text"
+        (l): l is TextLayer | BadgeLayer =>
+          l.id === editingTextId && (l.type === "text" || l.type === "badge")
       ) ?? null,
     [design.layers, editingTextId]
   );
@@ -1532,6 +1797,16 @@ export default function KonvaCanvasEditor({
             >
               <Download className="h-3.5 w-3.5" />
               JPG
+            </button>
+            <button
+              type="button"
+              disabled={makingVideo}
+              onClick={() => handleSendToVideoEditor()}
+              className="inline-flex items-center gap-1 rounded bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+              title="Animate this design & open Video Timeline Editor"
+            >
+              <Film className="h-3.5 w-3.5" />
+              {makingVideo ? "Opening..." : "Make Video"}
             </button>
           </div>
         </div>
@@ -1677,12 +1952,13 @@ export default function KonvaCanvasEditor({
             mobileSubTab !== "inspector" ? "flex" : "hidden"
           } order-3 lg:order-1 lg:col-span-2 lg:flex min-h-0 flex-col border-r border-slate-800 bg-slate-900/70`}
         >
-          <div className="hidden lg:grid grid-cols-4 border-b border-slate-800 text-[11px] font-medium">
+          <div className="hidden lg:grid grid-cols-5 border-b border-slate-800 text-[10px] font-medium">
             {[
+              { id: "elements", label: "Elements", icon: Shapes },
               { id: "layers", label: "Layers", icon: Layers },
               { id: "templates", label: "Presets", icon: LayoutTemplate },
               { id: "brand", label: "Brand", icon: Palette },
-              { id: "gallery", label: "Saved / Media", icon: ImageIcon },
+              { id: "gallery", label: "Saved", icon: ImageIcon },
             ].map((tab) => {
               const Icon = tab.icon;
               return (
@@ -1690,7 +1966,9 @@ export default function KonvaCanvasEditor({
                   key={tab.id}
                   type="button"
                   onClick={() =>
-                    setLeftTab(tab.id as "layers" | "templates" | "brand" | "gallery")
+                    setLeftTab(
+                      tab.id as "elements" | "layers" | "templates" | "brand" | "gallery"
+                    )
                   }
                   className={`flex flex-col items-center gap-0.5 py-2 ${
                     leftTab === tab.id
@@ -1705,7 +1983,84 @@ export default function KonvaCanvasEditor({
             })}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-2">
+          <div className="flex-1 overflow-y-auto p-2 text-xs">
+            {leftTab === "elements" && (
+              <div className="space-y-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Quick Text
+                </p>
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => addTextLayer()}
+                    className="w-full rounded border border-slate-700 bg-slate-800 px-2.5 py-2 text-left text-sm font-bold text-white hover:border-sky-500"
+                  >
+                    + Add Big Heading
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => addBadgeLayer("ताज़ा खबर • यहाँ लिखें")}
+                    className="w-full rounded border border-rose-700/70 bg-rose-700/30 px-2.5 py-1.5 text-left text-xs font-semibold text-rose-200 hover:bg-rose-700/50"
+                  >
+                    + Add Editable Strip / Patti
+                  </button>
+                </div>
+
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Stickers &amp; Badges
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[
+                    "BREAKING NEWS",
+                    "LIVE",
+                    "EXCLUSIVE",
+                    "TOP NEWS",
+                    "ALERT",
+                    "SUBSCRIBE",
+                    "बड़ी ख़बर",
+                    "विशेष रिपोर्ट",
+                  ].map((txt) => (
+                    <button
+                      key={txt}
+                      type="button"
+                      onClick={() => addBadgeLayer(txt)}
+                      className="truncate rounded bg-red-600/90 px-2 py-1.5 text-[10px] font-bold text-white hover:bg-red-500"
+                    >
+                      {txt}
+                    </button>
+                  ))}
+                </div>
+
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Shapes &amp; Frames
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      ["rect", "Rectangle"],
+                      ["pill", "Pill / Rounded"],
+                      ["circle", "Circle"],
+                      ["triangle", "Triangle"],
+                      ["star", "Star"],
+                      ["diamond", "Diamond"],
+                      ["hexagon", "Hexagon"],
+                      ["arrow", "Arrow"],
+                      ["line", "Divider Line"],
+                    ] as const
+                  ).map(([kind, label]) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      onClick={() => addShapeLayer(kind)}
+                      className="rounded border border-slate-700 bg-slate-800 px-2 py-1.5 text-[11px] text-slate-200 hover:border-sky-500"
+                    >
+                      + {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {leftTab === "layers" && (
               <div className="space-y-1">
                 <p className="px-1 pb-1 text-[10px] text-slate-400">
@@ -1845,6 +2200,82 @@ export default function KonvaCanvasEditor({
                     </button>
                   ))}
                 </div>
+
+                <p className="pt-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Save / Reuse My Templates
+                </p>
+                <div className="flex gap-1">
+                  <input
+                    value={customTemplateName}
+                    onChange={(e) => setCustomTemplateName(e.target.value)}
+                    placeholder="Template name..."
+                    className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveCustomTemplate}
+                    className="shrink-0 rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                  >
+                    Save
+                  </button>
+                </div>
+                {customTemplates.length > 0 && (
+                  <div className="space-y-1">
+                    {customTemplates.map((tpl) => (
+                      <div
+                        key={tpl.id}
+                        className="flex items-center justify-between gap-1 rounded border border-slate-700 bg-slate-800/70 px-2 py-1 text-[11px]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const cloned = JSON.parse(
+                              JSON.stringify(tpl.design)
+                            ) as GoonjDesign;
+                            commitDesign(() => cloned);
+                            setSelectedId(cloned.layers[0]?.id ?? null);
+                            setStatusNote(`Loaded custom template "${tpl.name}"`);
+                          }}
+                          className="min-w-0 flex-1 truncate text-left text-slate-200 hover:text-white"
+                        >
+                          {tpl.name}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCustomTemplate(tpl.id)}
+                          className="text-rose-400 hover:text-rose-300"
+                          title="Delete custom template"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <p className="pt-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Canva Video Templates
+                </p>
+                <div className="grid grid-cols-1 gap-1.5">
+                  {(
+                    [
+                      ["9:16", "Reel / Short Video (9:16)"],
+                      ["16:9", "YouTube Video (16:9)"],
+                      ["1:1", "Square Social Video (1:1)"],
+                    ] as const
+                  ).map(([ratio, label]) => (
+                    <button
+                      key={ratio}
+                      type="button"
+                      disabled={makingVideo}
+                      onClick={() => handleSendToVideoEditor(ratio)}
+                      className="flex items-center gap-1.5 rounded border border-rose-700/50 bg-rose-950/30 px-2 py-1.5 text-left text-[11px] font-medium text-rose-200 hover:bg-rose-900/40 disabled:opacity-50"
+                    >
+                      <Film className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                      <span className="truncate">{label}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -1973,27 +2404,96 @@ export default function KonvaCanvasEditor({
 
                 {savedDesigns.length > 0 && onSelectSavedDesign && (
                   <div className="space-y-1.5">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      Saved Flyers &amp; Drafts ({savedDesigns.length})
-                    </p>
-                    <div className="space-y-1">
-                      {savedDesigns.map((sd, idx) => (
+                    <div className="flex items-center justify-between gap-1">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        Saved Flyers ({savedDesigns.length})
+                      </p>
+                      {onDeleteDesigns && (
                         <button
-                          key={sd.id}
                           type="button"
-                          onClick={() => onSelectSavedDesign(sd.id)}
-                          className={`flex w-full items-center justify-between rounded border px-2 py-1.5 text-left text-xs ${
-                            sd.id === designId
-                              ? "border-blue-500 bg-blue-950/40 text-white"
-                              : "border-slate-700 bg-slate-800/70 text-slate-300 hover:border-slate-500"
-                          }`}
+                          onClick={() =>
+                            setSelectedSavedIds((prev) =>
+                              prev.length === savedDesigns.length
+                                ? []
+                                : savedDesigns.map((d) => d.id)
+                            )
+                          }
+                          className="text-[10px] text-sky-400 hover:underline"
                         >
-                          <span>
-                            #{savedDesigns.length - idx} • {sd.type.toUpperCase()} ({sd.ratio})
-                          </span>
-                          <span className="text-[10px] text-sky-400">Load</span>
+                          {selectedSavedIds.length === savedDesigns.length
+                            ? "Clear"
+                            : "Select All"}
                         </button>
-                      ))}
+                      )}
+                    </div>
+                    {onDeleteDesigns && selectedSavedIds.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={deletingSaved}
+                        onClick={async () => {
+                          setDeletingSaved(true);
+                          try {
+                            await onDeleteDesigns(selectedSavedIds);
+                            setStatusNote(
+                              `Deleted ${selectedSavedIds.length} flyer(s)`
+                            );
+                            setSelectedSavedIds([]);
+                          } catch {
+                            setStatusNote("Failed to delete selected flyers");
+                          } finally {
+                            setDeletingSaved(false);
+                          }
+                        }}
+                        className="flex w-full items-center justify-center gap-1 rounded bg-rose-700 px-2 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-600 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        {deletingSaved
+                          ? "Deleting..."
+                          : `Delete Selected (${selectedSavedIds.length})`}
+                      </button>
+                    )}
+                    <div className="space-y-1">
+                      {savedDesigns.map((sd, idx) => {
+                        const checked = selectedSavedIds.includes(sd.id);
+                        return (
+                          <div
+                            key={sd.id}
+                            className={`flex items-center gap-1.5 rounded border px-2 py-1.5 text-xs ${
+                              sd.id === designId
+                                ? "border-blue-500 bg-blue-950/40 text-white"
+                                : "border-slate-700 bg-slate-800/70 text-slate-300"
+                            }`}
+                          >
+                            {onDeleteDesigns && (
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  setSelectedSavedIds((prev) =>
+                                    e.target.checked
+                                      ? [...prev, sd.id]
+                                      : prev.filter((id) => id !== sd.id)
+                                  );
+                                }}
+                                aria-label={`Select flyer ${savedDesigns.length - idx}`}
+                                className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-rose-500"
+                              />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onSelectSavedDesign(sd.id)}
+                              className="flex min-w-0 flex-1 items-center justify-between text-left hover:text-white"
+                            >
+                              <span className="truncate">
+                                #{savedDesigns.length - idx} • {sd.type.toUpperCase()} ({sd.ratio})
+                              </span>
+                              <span className="ml-1 shrink-0 text-[10px] text-sky-400">
+                                Load
+                              </span>
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -2119,21 +2619,65 @@ export default function KonvaCanvasEditor({
               )}
 
               {selectedLayer.type === "shape" && (
-                <label className="relative inline-flex shrink-0 cursor-pointer items-center gap-1 rounded bg-emerald-600 px-2 py-1 font-medium text-white hover:bg-emerald-500">
-                  <ImagePlus className="h-3 w-3" />
-                  <span>Insert Image</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={uploadingImage}
-                    className="sr-only"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) handleShapeImageUpload(f, selectedLayer.id);
-                      e.target.value = "";
+                <>
+                  <label className="relative inline-flex shrink-0 cursor-pointer items-center gap-1 rounded bg-emerald-600 px-2 py-1 font-medium text-white hover:bg-emerald-500">
+                    <ImagePlus className="h-3 w-3" />
+                    <span>Insert Image</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingImage}
+                      className="sr-only"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleShapeImageUpload(f, selectedLayer.id);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const id = `text-${Date.now().toString(36)}`;
+                      const shp = selectedLayer;
+                      commitDesign((prev) => ({
+                        ...prev,
+                        layers: [
+                          ...prev.layers,
+                          {
+                            id,
+                            name: "Strip Text",
+                            type: "text",
+                            x: shp.x + 16,
+                            y: shp.y + 8,
+                            width: Math.max(80, shp.width - 32),
+                            height: Math.max(36, shp.height - 16),
+                            rotation: 0,
+                            opacity: 1,
+                            visible: true,
+                            locked: false,
+                            text: "यहाँ लिखें",
+                            fontFamily: "Noto Sans Devanagari",
+                            fontSize: 28,
+                            fontWeight: "700",
+                            fill: "#FFFFFF",
+                            align: "center",
+                            lineHeight: 1.35,
+                            letterSpacing: 0,
+                            padding: 4,
+                            autoFit: true,
+                            minFontSize: 14,
+                          },
+                        ],
+                      }));
+                      setSelectedId(id);
+                      setEditingTextId(id);
                     }}
-                  />
-                </label>
+                    className="shrink-0 rounded bg-sky-700 px-2 py-1 font-medium text-white hover:bg-sky-600"
+                  >
+                    + Write Text
+                  </button>
+                </>
               )}
 
               {selectedLayer.type === "text" && (
@@ -2338,6 +2882,9 @@ export default function KonvaCanvasEditor({
                         onDblClick={() => {
                           if (!layer.locked) setEditingTextId(layer.id);
                         }}
+                        onDblTap={() => {
+                          if (!layer.locked) setEditingTextId(layer.id);
+                        }}
                         onDragMove={(e) =>
                           handleNodeDragMove(e, layer.width, layer.height)
                         }
@@ -2381,6 +2928,12 @@ export default function KonvaCanvasEditor({
                         draggable={!layer.locked && toolMode === "select"}
                         onClick={() => setSelectedId(layer.id)}
                         onTap={() => setSelectedId(layer.id)}
+                        onDblClick={() => {
+                          if (!layer.locked) setEditingTextId(layer.id);
+                        }}
+                        onDblTap={() => {
+                          if (!layer.locked) setEditingTextId(layer.id);
+                        }}
                         onDragMove={(e) =>
                           handleNodeDragMove(e, layer.width, layer.height)
                         }
@@ -2628,9 +3181,18 @@ export default function KonvaCanvasEditor({
                   width: Math.max(160, Math.round(editingTextLayer.width * zoom)),
                   minHeight: Math.max(60, Math.round(editingTextLayer.height * zoom)),
                   fontSize: Math.max(14, Math.round(editingTextLayer.fontSize * zoom)),
-                  fontFamily: editingTextLayer.fontFamily,
-                  lineHeight: editingTextLayer.lineHeight,
-                  color: editingTextLayer.fill,
+                  fontFamily:
+                    editingTextLayer.type === "text"
+                      ? editingTextLayer.fontFamily
+                      : "Noto Sans Devanagari",
+                  lineHeight:
+                    editingTextLayer.type === "text"
+                      ? editingTextLayer.lineHeight
+                      : 1.3,
+                  color:
+                    editingTextLayer.type === "text"
+                      ? editingTextLayer.fill
+                      : editingTextLayer.textColor,
                 }}
                 className="z-20 rounded border border-sky-400 bg-slate-900/90 p-1.5 outline-none"
               />
@@ -2645,9 +3207,10 @@ export default function KonvaCanvasEditor({
         </main>
 
         {/* Mobile Sub-Tab Switcher (keeps Canvas Preview visible above!) */}
-        <div className="order-2 grid grid-cols-5 border-y border-slate-800 bg-slate-900 text-[11px] font-semibold lg:hidden">
+        <div className="order-2 grid grid-cols-6 border-y border-slate-800 bg-slate-900 text-[10px] font-semibold lg:hidden">
           {[
-            { id: "inspector", label: "Inspector" },
+            { id: "inspector", label: "Edit" },
+            { id: "elements", label: "Elements" },
             { id: "layers", label: "Layers" },
             { id: "templates", label: "Presets" },
             { id: "brand", label: "Brand" },
@@ -2658,7 +3221,13 @@ export default function KonvaCanvasEditor({
               type="button"
               onClick={() => {
                 setMobileSubTab(
-                  tab.id as "inspector" | "layers" | "templates" | "brand" | "gallery"
+                  tab.id as
+                    | "inspector"
+                    | "elements"
+                    | "layers"
+                    | "templates"
+                    | "brand"
+                    | "gallery"
                 );
                 if (tab.id !== "inspector") {
                   setLeftTab(

@@ -125,3 +125,18 @@ export async function PATCH(
     return authErrorResponse(error);
   }
 }
+
+export async function DELETE(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    await requireApiUser("admin");
+    const { id } = await params;
+    const db = getDb();
+    await db.delete(videoProjects).where(eq(videoProjects.id, id));
+    return NextResponse.json({ deletedId: id });
+  } catch (error) {
+    return authErrorResponse(error);
+  }
+}
