@@ -142,6 +142,8 @@ export function TimelineEditorShell({
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [showTrackMenu, setShowTrackMenu] = useState(false);
   const [showAiStudio, setShowAiStudio] = useState(false);
+  const [showSplitModal, setShowSplitModal] = useState(false);
+  const [splitTimeInput, setSplitTimeInput] = useState<number>(0);
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [renderStatus, setRenderStatus] = useState<string | null>(null);
   const [rendering, setRendering] = useState(false);
@@ -1164,6 +1166,40 @@ export function TimelineEditorShell({
     }
   };
 
+  const openSplitOptions = useCallback(() => {
+    const cur = projectRef.current;
+    if (!cur || cur.clips.length === 0) {
+      setStatusNote("Import a video or add a clip first to split/trim");
+      return;
+    }
+    const target =
+      (selectedClipId
+        ? cur.clips.find((c) => c.id === selectedClipId)
+        : undefined) ??
+      cur.clips.find(
+        (c) =>
+          (c.kind === "video" || c.kind === "image" || c.kind === "audio") &&
+          currentSec >= c.startSec &&
+          currentSec <= c.startSec + c.durationSec
+      ) ??
+      cur.clips.find(
+        (c) => c.kind === "video" || c.kind === "image" || c.kind === "audio"
+      ) ??
+      cur.clips[0];
+
+    if (!target) return;
+    setSelectedClipId(target.id);
+    const minSplit = Number((target.startSec + 0.3).toFixed(2));
+    const maxSplit = Number((target.startSec + target.durationSec - 0.3).toFixed(2));
+    const mid = Number((target.startSec + target.durationSec / 2).toFixed(2));
+    const initial =
+      currentSec > minSplit && currentSec < maxSplit
+        ? Number(currentSec.toFixed(2))
+        : mid;
+    setSplitTimeInput(initial);
+    setShowSplitModal(true);
+  }, [selectedClipId, currentSec]);
+
   const handleSplitAtPlayhead = useCallback(() => {
     const cur = projectRef.current;
     if (!cur) return;
@@ -2000,11 +2036,11 @@ export function TimelineEditorShell({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={handleSplitAtPlayhead}
+            onClick={openSplitOptions}
             className="inline-flex h-9 items-center gap-1 rounded bg-slate-800 px-2.5 hover:bg-slate-700"
-            title="Split at playhead (S)"
+            title="Open Split & Micro-Trim Options (or press S for quick split)"
           >
-            <Scissors className="h-3.5 w-3.5" />
+            <Scissors className="h-3.5 w-3.5 text-amber-400" />
             Split
           </button>
           {selectedClip && (
@@ -2769,6 +2805,197 @@ export function TimelineEditorShell({
           setShowAiStudio(false);
         }}
       />
+
+      {/* Split & Micro-Trim Options Modal */}
+      {showSplitModal && selectedClip && (
+        <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-md space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-4 text-xs text-slate-100 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+              <div>
+                <h2 className="flex items-center gap-1.5 text-sm font-bold text-white">
+                  <Scissors className="h-4 w-4 text-amber-400" />
+                  Split &amp; Micro-Trim Options
+                </h2>
+                <p className="text-[11px] text-slate-400">
+                  Clip: {selectedClip.name} ({selectedClip.startSec.toFixed(2)}s –{" "}
+                  {(selectedClip.startSec + selectedClip.durationSec).toFixed(2)}s)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSplitModal(false)}
+                className="rounded-lg bg-slate-800 p-1.5 text-slate-300 hover:bg-slate-700 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Split at exact time */}
+            <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-amber-300">
+                  Split Clip Into 2 Parts
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSplitTimeInput(Number(currentSec.toFixed(2)))}
+                  className="rounded bg-slate-800 px-2 py-0.5 text-[10px] text-sky-300 hover:bg-slate-700"
+                >
+                  Use Playhead ({currentSec.toFixed(2)}s)
+                </button>
+              </div>
+              {selectedClip.durationSec <= 0.6 ? (
+                <p className="text-[11px] text-rose-300">
+                  Clip duration must be greater than 0.6s to split.
+                </p>
+              ) : (
+                <>
+                  <input
+                    type="range"
+                    min={Number((selectedClip.startSec + 0.3).toFixed(2))}
+                    max={Number(
+                      (
+                        selectedClip.startSec +
+                        selectedClip.durationSec -
+                        0.3
+                      ).toFixed(2)
+                    )}
+                    step={0.05}
+                    value={Math.min(
+                      selectedClip.startSec + selectedClip.durationSec - 0.3,
+                      Math.max(selectedClip.startSec + 0.3, splitTimeInput)
+                    )}
+                    onChange={(e) => setSplitTimeInput(Number(e.target.value))}
+                    className="w-full"
+                  />
+                  <div className="flex items-center gap-2">
+                    <label className="flex-1 space-y-1">
+                      <span className="text-[10px] text-slate-400">
+                        Split At Time (s)
+                      </span>
+                      <TimingNumberInput
+                        value={splitTimeInput}
+                        min={Number((selectedClip.startSec + 0.3).toFixed(2))}
+                        step={0.1}
+                        onCommit={(v) => setSplitTimeInput(v)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const splitAt = Math.min(
+                          selectedClip.startSec + selectedClip.durationSec - 0.3,
+                          Math.max(selectedClip.startSec + 0.3, splitTimeInput)
+                        );
+                        commitProject((prev) =>
+                          splitClipAtTime(prev, selectedClip.id, splitAt)
+                        );
+                        setStatusNote(
+                          `Split "${selectedClip.name}" at ${splitAt.toFixed(2)}s`
+                        );
+                        setShowSplitModal(false);
+                      }}
+                      className="mt-4 inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-2 font-semibold text-white hover:bg-amber-500"
+                    >
+                      <Scissors className="h-3.5 w-3.5" />
+                      Split Clip Now
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Micro-Trim Start / End / Duration */}
+            <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+              <span className="block font-semibold text-sky-300">
+                Micro-Trim Start / Close / Duration
+              </span>
+              <div className="grid grid-cols-3 gap-2">
+                <label className="space-y-1">
+                  <span className="text-[10px] text-slate-400">Start (s)</span>
+                  <TimingNumberInput
+                    value={selectedClip.startSec}
+                    min={0}
+                    step={0.1}
+                    onCommit={(v) =>
+                      updateClip(selectedClip.id, { startSec: Math.max(0, v) })
+                    }
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] text-slate-400">
+                    End / Close (s)
+                  </span>
+                  <TimingNumberInput
+                    value={selectedClip.startSec + selectedClip.durationSec}
+                    min={selectedClip.startSec + 0.2}
+                    step={0.1}
+                    onCommit={(nextEnd) =>
+                      updateClip(selectedClip.id, {
+                        durationSec: Math.max(
+                          0.2,
+                          Number((nextEnd - selectedClip.startSec).toFixed(2))
+                        ),
+                      })
+                    }
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] text-slate-400">Duration (s)</span>
+                  <TimingNumberInput
+                    value={selectedClip.durationSec}
+                    min={0.2}
+                    step={0.1}
+                    onCommit={(v) =>
+                      updateClip(selectedClip.id, {
+                        durationSec: Math.max(0.2, v),
+                      })
+                    }
+                  />
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1">
+                  <span className="text-[10px] text-slate-400">
+                    Trim In (Source s)
+                  </span>
+                  <TimingNumberInput
+                    value={selectedClip.trimInSec}
+                    min={0}
+                    step={0.1}
+                    onCommit={(v) =>
+                      updateClip(selectedClip.id, { trimInSec: Math.max(0, v) })
+                    }
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] text-slate-400">
+                    Trim Out (Source s)
+                  </span>
+                  <TimingNumberInput
+                    value={selectedClip.trimOutSec}
+                    min={0}
+                    step={0.1}
+                    onCommit={(v) =>
+                      updateClip(selectedClip.id, { trimOutSec: Math.max(0, v) })
+                    }
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowSplitModal(false)}
+                className="rounded-lg bg-slate-800 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-700"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
