@@ -49,6 +49,7 @@ import {
   Replace,
   Save,
   Shapes,
+  Sparkles,
   Trash2,
   Type,
   Undo2,
@@ -57,6 +58,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import {
+  AiPromptStudioModal,
+  type AiStudioResult,
+} from "@/components/ai/AiPromptStudioModal";
 import {
   type BadgeLayer,
   type DesignLayer,
@@ -623,6 +628,7 @@ export default function KonvaCanvasEditor({
     "inspector" | "elements" | "layers" | "templates" | "brand" | "gallery"
   >("inspector");
   const [dragLayerId, setDragLayerId] = useState<string | null>(null);
+  const [showAiStudio, setShowAiStudio] = useState(false);
   const [showMoreTools, setShowMoreTools] = useState(false);
   const [showCropPanel, setShowCropPanel] = useState(false);
   const [bgTolerance, setBgTolerance] = useState(0.2);
@@ -1797,6 +1803,15 @@ export default function KonvaCanvasEditor({
             >
               <Download className="h-3.5 w-3.5" />
               JPG
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAiStudio(true)}
+              className="inline-flex items-center gap-1 rounded bg-gradient-to-r from-violet-600 to-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:from-violet-500 hover:to-indigo-500"
+              title="AI News Studio (Prompt, Link & Voice Mic)"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              AI Studio
             </button>
             <button
               type="button"
@@ -4380,6 +4395,104 @@ export default function KonvaCanvasEditor({
           </div>
         </aside>
       </div>
+
+      <AiPromptStudioModal
+        open={showAiStudio}
+        title="AI Flyer & Thumbnail Studio"
+        subtitle="Prompt likhein, news/link paste karein, ya Mic se bolkar headline aur body copy banayein"
+        onClose={() => setShowAiStudio(false)}
+        actions={[
+          { id: "insert-both", label: "Insert Headline + Body", variant: "primary" },
+          { id: "insert-headline", label: "Insert Headline Only", variant: "emerald" },
+          { id: "replace-selected", label: "Replace Selected Text", variant: "secondary" },
+        ]}
+        onApply={(actionId, res: AiStudioResult) => {
+          const ts = Date.now().toString(36);
+          if (actionId === "replace-selected") {
+            if (
+              selectedLayer &&
+              (selectedLayer.type === "text" || selectedLayer.type === "badge")
+            ) {
+              updateLayer(selectedLayer.id, {
+                text: res.headline || res.subhead || res.script,
+              });
+              setStatusNote("Replaced selected text with AI content");
+              setShowAiStudio(false);
+              return;
+            }
+          }
+
+          const newLayers: DesignLayer[] = [];
+          const w = Math.max(240, design.width - 120);
+          if (actionId === "insert-headline" || actionId === "insert-both" || actionId === "replace-selected") {
+            const headId = `ai-head-${ts}`;
+            newLayers.push({
+              id: headId,
+              name: "AI Headline",
+              type: "text",
+              x: 60,
+              y: Math.round(design.height * 0.18),
+              width: w,
+              height: 150,
+              rotation: 0,
+              opacity: 1,
+              locked: false,
+              visible: true,
+              text: res.headline || res.subhead,
+              fontFamily: "Noto Sans Devanagari",
+              fontSize: 52,
+              fontWeight: "800",
+              fontStyle: "normal",
+              textDecoration: "",
+              fill: "#FFFFFF",
+              align: "center",
+              lineHeight: 1.25,
+              letterSpacing: 0,
+              padding: 0,
+              autoFit: true,
+              minFontSize: 20,
+            });
+          }
+          if (actionId === "insert-both") {
+            const bodyId = `ai-body-${ts}`;
+            newLayers.push({
+              id: bodyId,
+              name: "AI News Copy",
+              type: "text",
+              x: 60,
+              y: Math.round(design.height * 0.42),
+              width: w,
+              height: 240,
+              rotation: 0,
+              opacity: 1,
+              locked: false,
+              visible: true,
+              text: res.script || res.subhead,
+              fontFamily: "Noto Sans Devanagari",
+              fontSize: 32,
+              fontWeight: "600",
+              fontStyle: "normal",
+              textDecoration: "",
+              fill: "#F8FAFC",
+              align: "left",
+              lineHeight: 1.38,
+              letterSpacing: 0,
+              padding: 0,
+              autoFit: false,
+              minFontSize: 16,
+            });
+          }
+          if (newLayers.length > 0) {
+            commitDesign((prev) => ({
+              ...prev,
+              layers: [...prev.layers, ...newLayers],
+            }));
+            setSelectedId(newLayers[0].id);
+            setStatusNote(`Inserted ${newLayers.length} AI layer(s) onto canvas`);
+          }
+          setShowAiStudio(false);
+        }}
+      />
     </div>
   );
 }

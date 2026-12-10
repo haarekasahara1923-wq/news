@@ -60,7 +60,12 @@ function sendXhr(
         if (xhr.status >= 200 && xhr.status < 300) {
           resolve(parsed);
         } else {
-          reject(new Error(parsed?.error?.message ?? `Upload failed (${xhr.status})`));
+          const rawMsg = String(parsed?.error?.message ?? `Upload failed (${xhr.status})`);
+          const friendly =
+            /maximum|too large|file size/i.test(rawMsg)
+              ? `${rawMsg} (Note: Cloudinary Free plan caps single videos at 100 MB; upgrade Cloudinary plan for up to 2 GB)`
+              : rawMsg;
+          reject(new Error(friendly));
         }
       } catch {
         reject(new Error(`Upload failed (${xhr.status})`));

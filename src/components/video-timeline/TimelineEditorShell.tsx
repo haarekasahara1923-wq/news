@@ -33,6 +33,7 @@ import {
   Save,
   Scissors,
   ShieldAlert,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Trash2,
@@ -41,9 +42,14 @@ import {
   Unlock,
   Volume2,
   VolumeX,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import {
+  AiPromptStudioModal,
+  type AiStudioResult,
+} from "@/components/ai/AiPromptStudioModal";
 import { EditorComposition } from "@/remotion/video/EditorComposition";
 import {
   type GoonjVideoProject,
@@ -132,7 +138,10 @@ export function TimelineEditorShell({
   const [pxPerSec, setPxPerSec] = useState(36);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [overlayEditMode, setOverlayEditMode] = useState(true);
+  const [desktopInspectorOpen, setDesktopInspectorOpen] = useState(true);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [showTrackMenu, setShowTrackMenu] = useState(false);
+  const [showAiStudio, setShowAiStudio] = useState(false);
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [renderStatus, setRenderStatus] = useState<string | null>(null);
   const [rendering, setRendering] = useState(false);
@@ -367,8 +376,11 @@ export function TimelineEditorShell({
   const selectClip = useCallback(
     (id: string | null, focusText = false, openSheet = true) => {
       setSelectedClipId(id);
-      if (id && openSheet && typeof window !== "undefined" && window.innerWidth < 1024) {
-        setMobileSheetOpen(true);
+      if (id && openSheet) {
+        setDesktopInspectorOpen(true);
+        if (typeof window !== "undefined" && window.innerWidth < 1024) {
+          setMobileSheetOpen(true);
+        }
       }
       if (id && focusText) setTextFocusTick((t) => t + 1);
     },
@@ -958,7 +970,12 @@ export function TimelineEditorShell({
       fontFamily: "Noto Sans Devanagari",
       fontSize: kind === "badge" ? 24 : 38,
       fill: "#FFFFFF",
-      bgColor: kind === "badge" ? "#DC2626" : "rgba(9,13,22,0.75)",
+      bgColor:
+        kind === "badge"
+          ? "#DC2626"
+          : kind === "subtitle"
+          ? "rgba(9,13,22,0.85)"
+          : "",
       align: kind === "text" ? "left" : "center",
       textAnimation: "none",
       mediaLabel: "none",
@@ -981,6 +998,7 @@ export function TimelineEditorShell({
       })
     );
     setSelectedClipId(id);
+    setDesktopInspectorOpen(true);
     if (kind === "text" || kind === "subtitle" || kind === "badge") {
       setTextFocusTick((t) => t + 1);
       if (typeof window !== "undefined" && window.innerWidth < 1024) {
@@ -1012,13 +1030,38 @@ export function TimelineEditorShell({
     const id = `overlay-${Date.now().toString(36)}`;
     const boxW = Math.round(dims.width * 0.45);
     const boxH = Math.round(dims.height * 0.35);
+    const startSec = Number((Math.floor(currentSec * 30) / 30).toFixed(3));
+    const endSec = startSec + 5;
+
+    const overlaySlots = ["track-overlay", "track-overlay-2", "track-overlay-3"] as const;
+    const slotLabels: Record<string, string> = {
+      "track-overlay": "Overlay 1 (PiP)",
+      "track-overlay-2": "Overlay 2 (PiP)",
+      "track-overlay-3": "Overlay 3 (PiP)",
+    };
+    const chosenTrackId =
+      overlaySlots.find((tid) => {
+        const overlapping = cur.clips.some(
+          (c) =>
+            c.trackId === tid &&
+            c.startSec < endSec &&
+            c.startSec + c.durationSec > startSec
+        );
+        return !overlapping;
+      }) ??
+      overlaySlots[
+        cur.clips.filter((c) => c.trackId.startsWith("track-overlay")).length %
+          overlaySlots.length
+      ];
+    const slotIdx = overlaySlots.indexOf(chosenTrackId);
+    const offsetPx = slotIdx * 44;
 
     const newClip: TimelineClip = {
       id,
-      trackId: "track-overlay",
+      trackId: chosenTrackId,
       kind,
       name: name.slice(0, 24),
-      startSec: Number((Math.floor(currentSec * 30) / 30).toFixed(3)),
+      startSec,
       durationSec: 5,
       sourceUrl,
       proxyUrl: buildCloudinaryProxyUrl(sourceUrl, proxyWidth),
@@ -1026,15 +1069,15 @@ export function TimelineEditorShell({
       trimInSec: 0,
       trimOutSec: 0,
       speed: 1,
-      volume: kind === "video" ? 0.5 : 1,
+      volume: 1,
       fadeInSec: 0.2,
       fadeOutSec: 0.2,
       autoDucking: false,
       fitMode: "fit",
       focalPoint: { x: 0.5, y: 0.5 },
       transform: {
-        x: Math.round((dims.width - boxW) / 2),
-        y: Math.round((dims.height - boxH) / 2),
+        x: Math.max(20, Math.round((dims.width - boxW) / 2) + offsetPx),
+        y: Math.max(20, Math.round((dims.height - boxH) / 2) + offsetPx),
         width: boxW,
         height: boxH,
         scale: 1,
@@ -1057,19 +1100,42 @@ export function TimelineEditorShell({
       hidden: false,
     };
 
-    commitProject((prev) =>
-      recomputeProjectDuration({
+    commitProject((prev) => {
+      let nextTracks = prev.tracks.map((t) =>
+        t.id === chosenTrackId ? { ...t, collapsed: false, hidden: false } : t
+      );
+      if (!nextTracks.some((t) => t.id === chosenTrackId)) {
+        const insertAfter = nextTracks.reduce(
+          (lastIdx, t, idx) =>
+            t.id.startsWith("track-overlay") ? idx : lastIdx,
+          0
+        );
+        const newTrack = {
+          id: chosenTrackId,
+          name: slotLabels[chosenTrackId] ?? "Overlay (PiP)",
+          type: "overlay" as const,
+          locked: false,
+          hidden: false,
+          muted: false,
+          collapsed: false,
+        };
+        nextTracks = [
+          ...nextTracks.slice(0, insertAfter + 1),
+          newTrack,
+          ...nextTracks.slice(insertAfter + 1),
+        ];
+      }
+      return recomputeProjectDuration({
         ...prev,
-        tracks: prev.tracks.map((t) =>
-          t.id === "track-overlay" ? { ...t, collapsed: false } : t
-        ),
+        tracks: nextTracks,
         clips: [...prev.clips, newClip],
-      })
-    );
+      });
+    });
     setSelectedClipId(id);
+    setDesktopInspectorOpen(true);
     setOverlayEditMode(true);
     setShowOverlayModal(false);
-    setStatusNote(`Added Overlay "${newClip.name}" — drag/resize on preview`);
+    setStatusNote(`Added ${slotLabels[chosenTrackId] ?? "Overlay"} "${newClip.name}" — drag/resize on preview`);
   };
 
   const handleOverlayFileUpload = async (file: File) => {
@@ -1303,7 +1369,7 @@ export function TimelineEditorShell({
   };
 
   const dims = getVideoDimensions(project.meta.ratio);
-  const previewMaxH = 380;
+  const previewMaxH = desktopInspectorOpen ? 380 : 440;
   const previewScale = previewMaxH / dims.height;
   const previewW = Math.round(dims.width * previewScale);
   const previewH = Math.round(dims.height * previewScale);
@@ -1318,7 +1384,7 @@ export function TimelineEditorShell({
           c.kind === "blur" ||
           c.kind === "video" ||
           c.kind === "image" ||
-          c.trackId === "track-overlay") &&
+          c.trackId.startsWith("track-overlay")) &&
         c.kind !== "audio" &&
         !c.hidden &&
         !trackHiddenMap.get(c.trackId) &&
@@ -1328,7 +1394,7 @@ export function TimelineEditorShell({
     .sort((a, b) => {
       const rank = (c: TimelineClip) =>
         (c.kind === "video" || c.kind === "image") &&
-        c.trackId !== "track-overlay"
+        !c.trackId.startsWith("track-overlay")
           ? 0
           : 1;
       return rank(a) - rank(b);
@@ -1478,6 +1544,16 @@ export function TimelineEditorShell({
 
           <button
             type="button"
+            onClick={() => setShowAiStudio(true)}
+            className="inline-flex items-center gap-1 rounded bg-gradient-to-r from-violet-600 to-indigo-600 px-2.5 py-1.5 font-semibold text-white hover:from-violet-500 hover:to-indigo-500"
+            title="AI News Studio (Prompt, Link & Voice Mic)"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            AI Studio
+          </button>
+
+          <button
+            type="button"
             onClick={handleThumbFromFrame}
             className="hidden sm:inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 hover:bg-slate-700"
           >
@@ -1533,8 +1609,12 @@ export function TimelineEditorShell({
       </header>
 
       {/* Upper Stage: Remotion Player + Konva Overlay | Desktop Inspector */}
-      <div className="grid min-h-0 grid-cols-1 lg:h-[470px] lg:grid-cols-12 lg:overflow-hidden">
-        <div className="relative flex flex-col items-center justify-center bg-slate-950 p-2 lg:col-span-6 lg:h-full lg:overflow-hidden">
+      <div className="grid min-h-0 grid-cols-1 lg:h-[500px] lg:grid-cols-12 lg:overflow-hidden">
+        <div
+          className={`relative flex flex-col items-center justify-center bg-slate-950 p-2 lg:h-full lg:overflow-hidden ${
+            desktopInspectorOpen ? "lg:col-span-6" : "lg:col-span-12"
+          }`}
+        >
           <div
             className="relative overflow-hidden rounded-lg shadow-2xl ring-1 ring-slate-800"
             style={{ width: previewW, height: previewH }}
@@ -1690,6 +1770,17 @@ export function TimelineEditorShell({
                 </button>
               );
             })()}
+            {!desktopInspectorOpen && (
+              <button
+                type="button"
+                onClick={() => setDesktopInspectorOpen(true)}
+                className="hidden lg:inline-flex items-center gap-1 rounded bg-sky-700/80 px-2.5 py-1 font-medium text-white hover:bg-sky-600"
+                title="Open Editing Options"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                Options
+              </button>
+            )}
           </div>
 
           {(statusNote || renderStatus) && (
@@ -1700,7 +1791,22 @@ export function TimelineEditorShell({
         </div>
 
         {/* Desktop Right Inspector */}
+        {desktopInspectorOpen && (
         <aside className="hidden lg:flex lg:col-span-6 lg:h-full flex-col overflow-hidden border-l border-slate-800 bg-slate-900/70">
+          <div className="flex shrink-0 items-center justify-between border-b border-slate-800 bg-slate-950/80 px-3 py-1.5 text-[11px]">
+            <span className="font-semibold text-slate-300">
+              {selectedClip ? `Editing: ${selectedClip.name}` : "Editing Options & Project"}
+            </span>
+            <button
+              type="button"
+              onClick={() => setDesktopInspectorOpen(false)}
+              className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 hover:text-white"
+              title="Close options for full-screen preview"
+            >
+              <X className="h-3.5 w-3.5" />
+              Close
+            </button>
+          </div>
           <ClipInspector
             clip={selectedClip}
             currentSec={currentSec}
@@ -1732,6 +1838,7 @@ export function TimelineEditorShell({
             }}
           />
         </aside>
+        )}
       </div>
 
       {/* Timeline Action Bar */}
@@ -1755,37 +1862,105 @@ export function TimelineEditorShell({
             />
           </label>
 
-          <label className="relative inline-flex h-9 cursor-pointer items-center gap-1.5 rounded bg-teal-700 px-3 font-medium text-white hover:bg-teal-600">
-            <Music className="h-3.5 w-3.5" />
-            <span>+ Add Music</span>
-            <input
-              type="file"
-              accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.webm"
-              disabled={uploading}
-              className="sr-only"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) handleUploadMedia(f);
-                e.target.value = "";
-              }}
-            />
-          </label>
-          <button
-            type="button"
-            onClick={toggleMicRecord}
-            className={`inline-flex h-9 items-center gap-1.5 rounded px-3 font-medium text-white ${
-              micRecording
-                ? "animate-pulse bg-rose-600 hover:bg-rose-500"
-                : "bg-rose-700/80 hover:bg-rose-600"
-            }`}
-          >
-            {micRecording ? (
-              <Square className="h-3.5 w-3.5" />
-            ) : (
-              <Mic className="h-3.5 w-3.5" />
+          {/* Consolidated 4-in-1 CTA: Music, Voiceover, Blur Box, Subtitles */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowTrackMenu((v) => !v)}
+              className={`inline-flex h-9 items-center gap-1.5 rounded px-3 font-medium text-white ${
+                micRecording
+                  ? "animate-pulse bg-rose-600 hover:bg-rose-500"
+                  : "bg-teal-700 hover:bg-teal-600"
+              }`}
+              title="Music, Voiceover, Blur Box & Subtitles"
+            >
+              <Music className="h-3.5 w-3.5" />
+              <span>{micRecording ? "Recording Mic..." : "+ Audio / Sub / Blur"}</span>
+              <ChevronDown className="h-3.5 w-3.5" />
+            </button>
+            {showTrackMenu && (
+              <div className="absolute bottom-full left-0 z-50 mb-1.5 w-56 space-y-1 rounded-xl border border-slate-700 bg-slate-900 p-2 shadow-2xl">
+                <label className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-100 hover:bg-slate-800">
+                  <Music className="h-3.5 w-3.5 text-teal-400" />
+                  <span>Add Music (Audio)</span>
+                  <input
+                    type="file"
+                    accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.webm"
+                    disabled={uploading}
+                    className="sr-only"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      setShowTrackMenu(false);
+                      if (f) handleUploadMedia(f);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowTrackMenu(false);
+                    toggleMicRecord();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-100 hover:bg-slate-800"
+                >
+                  {micRecording ? (
+                    <Square className="h-3.5 w-3.5 text-rose-400" />
+                  ) : (
+                    <Mic className="h-3.5 w-3.5 text-rose-400" />
+                  )}
+                  <span>{micRecording ? "Stop Voiceover Mic" : "Record Voiceover (Mic)"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowTrackMenu(false);
+                    addQuickClip("blur");
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-100 hover:bg-slate-800"
+                >
+                  <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
+                  <span>Add Blur Box</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowTrackMenu(false);
+                    addQuickClip("subtitle");
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-100 hover:bg-slate-800"
+                >
+                  <Type className="h-3.5 w-3.5 text-sky-400" />
+                  <span>Add Subtitle</span>
+                </button>
+                <label className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-100 hover:bg-slate-800">
+                  <FilePlus2 className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>Import .SRT / .VTT Subtitles</span>
+                  <input
+                    type="file"
+                    accept=".srt,.vtt,text/plain"
+                    className="sr-only"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      setShowTrackMenu(false);
+                      if (f) handleImportSrt(f);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              </div>
             )}
-            {micRecording ? "Stop Mic" : "Record Mic"}
-          </button>
+          </div>
+          {micRecording && (
+            <button
+              type="button"
+              onClick={toggleMicRecord}
+              className="inline-flex h-9 items-center gap-1 rounded bg-rose-600 px-2.5 font-semibold text-white hover:bg-rose-500"
+            >
+              <Square className="h-3.5 w-3.5" />
+              Stop Mic
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -1814,39 +1989,11 @@ export function TimelineEditorShell({
           </button>
           <button
             type="button"
-            onClick={() => addQuickClip("subtitle")}
-            className="inline-flex h-9 items-center gap-1 rounded bg-slate-800 px-2.5 hover:bg-slate-700"
-          >
-            + Sub
-          </button>
-          <label className="relative inline-flex h-9 cursor-pointer items-center gap-1 rounded bg-slate-800 px-2.5 hover:bg-slate-700">
-            <span>+ SRT</span>
-            <input
-              type="file"
-              accept=".srt,.vtt,text/plain"
-              className="sr-only"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) handleImportSrt(f);
-                e.target.value = "";
-              }}
-            />
-          </label>
-          <button
-            type="button"
             onClick={() => addShapeClip("rect")}
             className="inline-flex h-9 items-center gap-1 rounded bg-slate-800 px-2.5 hover:bg-slate-700"
           >
             <Square className="h-3.5 w-3.5 text-rose-400" />
             + Shape
-          </button>
-          <button
-            type="button"
-            onClick={() => addQuickClip("blur")}
-            className="inline-flex h-9 items-center gap-1 rounded bg-slate-800 px-2.5 hover:bg-slate-700"
-          >
-            <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
-            + Blur
           </button>
         </div>
 
@@ -2079,7 +2226,7 @@ export function TimelineEditorShell({
                     if (e.target !== e.currentTarget) return;
                     const rect = e.currentTarget.getBoundingClientRect();
                     seekToSec(Math.max(0, (e.clientX - rect.left) / pxPerSec));
-                    if (track.id === "track-overlay") {
+                    if (track.id.startsWith("track-overlay")) {
                       setOverlayTab("image");
                       setShowOverlayModal(true);
                     }
@@ -2500,7 +2647,175 @@ export function TimelineEditorShell({
           </div>
         </div>
       )}
+      <AiPromptStudioModal
+        open={showAiStudio}
+        title="AI Video News Studio"
+        subtitle="Prompt likhein, news/link paste karein, ya Mic se bolkar script/headline/subtitles banayein"
+        onClose={() => setShowAiStudio(false)}
+        actions={[
+          { id: "headline-ticker", label: "Add Headline + Ticker", variant: "primary" },
+          { id: "text-overlay", label: "Add Script as Text", variant: "emerald" },
+          { id: "subtitles", label: "Add as Subtitles", variant: "secondary" },
+        ]}
+        onApply={(actionId, res: AiStudioResult) => {
+          const cur = projectRef.current;
+          if (!cur) return;
+          const dims = getVideoDimensions(cur.meta.ratio);
+          if (actionId === "headline-ticker") {
+            const id = `text-${Date.now().toString(36)}`;
+            const newClip = makeClip({
+              id,
+              trackId: "track-text",
+              kind: "text",
+              name: "AI Headline",
+              startSec: Number((Math.floor(currentSec * 30) / 30).toFixed(3)),
+              durationSec: 6,
+              text: res.headline || res.subhead,
+              fontSize: 40,
+              fill: "#FFFFFF",
+              bgColor: "",
+              align: "center",
+              transform: {
+                x: 64,
+                y: Math.round(dims.height * 0.14),
+                width: dims.width - 128,
+                height: 120,
+                scale: 1,
+                rotation: 0,
+                opacity: 1,
+              },
+            });
+            commitProject((prev) =>
+              recomputeProjectDuration({
+                ...prev,
+                meta: {
+                  ...prev.meta,
+                  tickerText: res.ticker || prev.meta.tickerText,
+                },
+                clips: [...prev.clips, newClip],
+              })
+            );
+            setSelectedClipId(id);
+            setStatusNote("AI Headline & Ticker added to timeline");
+          } else if (actionId === "text-overlay") {
+            const id = `text-${Date.now().toString(36)}`;
+            const newClip = makeClip({
+              id,
+              trackId: "track-text",
+              kind: "text",
+              name: "AI Script Text",
+              startSec: Number((Math.floor(currentSec * 30) / 30).toFixed(3)),
+              durationSec: 8,
+              text: res.script || res.subhead || res.headline,
+              fontSize: 34,
+              fill: "#FFFFFF",
+              bgColor: "",
+              align: "left",
+              transform: {
+                x: 64,
+                y: Math.round(dims.height * 0.45),
+                width: dims.width - 128,
+                height: 180,
+                scale: 1,
+                rotation: 0,
+                opacity: 1,
+              },
+            });
+            commitProject((prev) =>
+              recomputeProjectDuration({
+                ...prev,
+                clips: [...prev.clips, newClip],
+              })
+            );
+            setSelectedClipId(id);
+            setStatusNote("AI Script added as plain text overlay");
+          } else if (actionId === "subtitles") {
+            const rawLines = (res.script || res.subhead || res.headline)
+              .split(/(?<=[।.!?])\s+/)
+              .map((s) => s.trim())
+              .filter(Boolean);
+            const lines = rawLines.length > 0 ? rawLines : [res.headline];
+            let cursor = Number((Math.floor(currentSec * 30) / 30).toFixed(3));
+            const subClips = lines.map((line, i) => {
+              const dur = Math.max(2.5, Math.min(6, Number((line.length * 0.08).toFixed(1))));
+              const c = makeClip({
+                id: `sub-ai-${Date.now().toString(36)}-${i}`,
+                trackId: "track-subtitles",
+                kind: "subtitle",
+                name: `AI Sub ${i + 1}`,
+                startSec: cursor,
+                durationSec: dur,
+                text: line,
+                fontSize: 32,
+                fill: "#FFFFFF",
+                bgColor: "rgba(9,13,22,0.85)",
+                align: "center",
+              });
+              cursor = Number((cursor + dur).toFixed(2));
+              return c;
+            });
+            commitProject((prev) =>
+              recomputeProjectDuration({
+                ...prev,
+                meta: { ...prev.meta, burnInSubtitles: true },
+                tracks: prev.tracks.map((t) =>
+                  t.id === "track-subtitles" ? { ...t, collapsed: false, hidden: false } : t
+                ),
+                clips: [...prev.clips, ...subClips],
+              })
+            );
+            setStatusNote(`Added ${subClips.length} AI subtitle clip(s)`);
+          }
+          setShowAiStudio(false);
+        }}
+      />
     </div>
+  );
+}
+
+function TimingNumberInput({
+  value,
+  min = 0,
+  step = 0.1,
+  onCommit,
+}: {
+  value: number;
+  min?: number;
+  step?: number;
+  onCommit: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(Number(value.toFixed(2))));
+  const [focused, setFocused] = useState(false);
+
+  const displayVal = focused ? draft : String(Number(value.toFixed(2)));
+
+  return (
+    <input
+      type="number"
+      min={min}
+      step={step}
+      value={displayVal}
+      onFocus={() => {
+        setDraft(String(Number(value.toFixed(2))));
+        setFocused(true);
+      }}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        const n = Number(raw);
+        if (raw.trim() !== "" && Number.isFinite(n) && n >= min) {
+          onCommit(Number(n.toFixed(2)));
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        const n = Number(draft);
+        if (Number.isFinite(n) && n >= min) {
+          onCommit(Number(n.toFixed(2)));
+        }
+      }}
+      className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+    />
   );
 }
 
@@ -2611,48 +2926,95 @@ function ClipInspector({
 
       <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
       {tab === "pos" && (
-      <div className="grid grid-cols-3 gap-2 rounded border border-slate-800 bg-slate-950/60 p-2">
-        <label className="block space-y-1">
-          <span className="text-[11px] text-slate-400">Start (s)</span>
-          <input
-            type="number"
-            min={0}
-            step={0.5}
-            value={clip.startSec}
-            onChange={(e) =>
-              onUpdate({ startSec: Math.max(0, Number(e.target.value) || 0) })
-            }
-            className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
-          />
-        </label>
-        <label className="block space-y-1">
-          <span className="text-[11px] text-slate-400">Duration (s)</span>
-          <input
-            type="number"
-            min={0.4}
-            step={0.5}
-            value={clip.durationSec}
-            onChange={(e) =>
+      <div className="space-y-2 rounded border border-slate-800 bg-slate-950/60 p-2">
+        <div className="grid grid-cols-3 gap-2">
+          <label className="block space-y-1">
+            <span className="text-[11px] text-slate-400">Start Time (s)</span>
+            <TimingNumberInput
+              value={clip.startSec}
+              min={0}
+              step={0.1}
+              onCommit={(v) => onUpdate({ startSec: Math.max(0, v) })}
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-[11px] text-slate-400">End / Close (s)</span>
+            <TimingNumberInput
+              value={clip.startSec + clip.durationSec}
+              min={clip.startSec + 0.2}
+              step={0.1}
+              onCommit={(nextEnd) =>
+                onUpdate({
+                  durationSec: Math.max(0.2, Number((nextEnd - clip.startSec).toFixed(2))),
+                })
+              }
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-[11px] text-slate-400">Duration (s)</span>
+            <TimingNumberInput
+              value={clip.durationSec}
+              min={0.2}
+              step={0.1}
+              onCommit={(v) => onUpdate({ durationSec: Math.max(0.2, v) })}
+            />
+          </label>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block space-y-1">
+            <span className="text-[11px] text-slate-400">Trim In (Source s)</span>
+            <TimingNumberInput
+              value={clip.trimInSec}
+              min={0}
+              step={0.1}
+              onCommit={(v) => onUpdate({ trimInSec: Math.max(0, v) })}
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-[11px] text-slate-400">Trim Out (Source s)</span>
+            <TimingNumberInput
+              value={clip.trimOutSec}
+              min={0}
+              step={0.1}
+              onCommit={(v) => onUpdate({ trimOutSec: Math.max(0, v) })}
+            />
+          </label>
+        </div>
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          <button
+            type="button"
+            onClick={() => {
+              const end = clip.startSec + clip.durationSec;
+              const nextStart = Math.max(0, Math.min(end - 0.2, Number(currentSec.toFixed(2))));
+              const delta = nextStart - clip.startSec;
               onUpdate({
-                durationSec: Math.max(0.4, Number(e.target.value) || 0.5),
-              })
-            }
-            className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
-          />
-        </label>
-        <label className="block space-y-1">
-          <span className="text-[11px] text-slate-400">Trim In (s)</span>
-          <input
-            type="number"
-            min={0}
-            step={0.5}
-            value={clip.trimInSec}
-            onChange={(e) =>
-              onUpdate({ trimInSec: Math.max(0, Number(e.target.value) || 0) })
-            }
-            className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
-          />
-        </label>
+                startSec: nextStart,
+                durationSec: Math.max(0.2, Number((end - nextStart).toFixed(2))),
+                trimInSec: Math.max(0, Number((clip.trimInSec + delta).toFixed(2))),
+              });
+            }}
+            className="rounded bg-slate-800 px-2 py-1 text-[10px] text-sky-300 hover:bg-slate-700"
+          >
+            Set Start @ {currentSec.toFixed(1)}s
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const nextDur = Math.max(0.2, Number((currentSec - clip.startSec).toFixed(2)));
+              onUpdate({ durationSec: nextDur });
+            }}
+            className="rounded bg-slate-800 px-2 py-1 text-[10px] text-amber-300 hover:bg-slate-700"
+          >
+            Set End @ {currentSec.toFixed(1)}s
+          </button>
+          <button
+            type="button"
+            onClick={onSplit}
+            className="rounded bg-slate-800 px-2 py-1 text-[10px] text-emerald-300 hover:bg-slate-700"
+          >
+            Split @ {currentSec.toFixed(1)}s
+          </button>
+        </div>
       </div>
       )}
 
@@ -2784,17 +3146,32 @@ function ClipInspector({
               />
             </label>
             <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-400">BG Color</span>
-                {clip.bgColor && (
-                  <button
-                    type="button"
-                    onClick={() => onUpdate({ bgColor: "" })}
-                    className="text-[10px] text-slate-400 hover:text-white"
-                  >
-                    Clear
-                  </button>
-                )}
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-slate-400">Background</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const isNoBg = !clip.bgColor || clip.bgColor === "transparent";
+                    onUpdate({
+                      bgColor: isNoBg
+                        ? clip.kind === "badge"
+                          ? "#DC2626"
+                          : "#090D16"
+                        : clip.kind === "text"
+                        ? ""
+                        : "transparent",
+                    });
+                  }}
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                    !clip.bgColor || clip.bgColor === "transparent"
+                      ? "bg-emerald-600/30 text-emerald-300 ring-1 ring-emerald-500/60"
+                      : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                  }`}
+                >
+                  {!clip.bgColor || clip.bgColor === "transparent"
+                    ? "No BG (Active)"
+                    : "Remove BG"}
+                </button>
               </div>
               <input
                 type="color"

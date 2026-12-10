@@ -100,7 +100,10 @@ const ChromaKeyVideo: React.FC<{
   keyColor: "green" | "blue";
   strength: number;
   style: React.CSSProperties;
-}> = ({ src, timeSec, keyColor, strength, style }) => {
+  volume?: number;
+  startFrom?: number;
+  playbackRate?: number;
+}> = ({ src, timeSec, keyColor, strength, style, volume = 0, startFrom = 0, playbackRate = 1 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [corsFailed, setCorsFailed] = useState(false);
@@ -169,6 +172,14 @@ const ChromaKeyVideo: React.FC<{
         style={{ display: "none" }}
       />
       <canvas ref={canvasRef} style={style} />
+      {volume > 0 && (
+        <Audio
+          src={src}
+          startFrom={startFrom}
+          volume={volume}
+          playbackRate={playbackRate}
+        />
+      )}
     </>
   );
 };
@@ -364,6 +375,9 @@ const ClipVisualInner: React.FC<{
             timeSec={clip.trimInSec + (clip.freeze ? 0 : localSec * clip.speed)}
             keyColor={clip.chromaKey === "blue" ? "blue" : "green"}
             strength={clip.chromaStrength ?? 0.5}
+            volume={trackMuted || clip.freeze ? 0 : clip.volume}
+            startFrom={Math.round(clip.trimInSec * fps)}
+            playbackRate={clip.freeze ? 0.0001 : clip.speed}
             style={{
               position: "relative",
               width: "100%",
@@ -443,7 +457,10 @@ const ClipVisualInner: React.FC<{
           width: clip.transform.width,
           height: clip.transform.height,
           opacity,
-          backgroundColor: clip.bgColor || "#DC2626",
+          backgroundColor:
+            clip.bgColor === "transparent"
+              ? "transparent"
+              : clip.bgColor || "#DC2626",
           color: clip.fill || "#FFFFFF",
           borderRadius: 8,
           display: "flex",
@@ -677,11 +694,13 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
 
   const mediaClips = visibleClips.filter(
     (c) =>
-      (c.kind === "video" || c.kind === "image") && c.trackId !== "track-overlay"
+      (c.kind === "video" || c.kind === "image") &&
+      !c.trackId.startsWith("track-overlay")
   );
   const pipOverlayMediaClips = visibleClips.filter(
     (c) =>
-      (c.kind === "video" || c.kind === "image") && c.trackId === "track-overlay"
+      (c.kind === "video" || c.kind === "image") &&
+      c.trackId.startsWith("track-overlay")
   );
   const overlayClips = visibleClips.filter(
     (c) => c.kind === "badge" || c.kind === "text" || c.kind === "shape"
@@ -827,7 +846,10 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
               left: 48,
               right: 48,
               bottom: 112,
-              backgroundColor: activeSub.bgColor || "rgba(9, 13, 22, 0.85)",
+              backgroundColor:
+                activeSub.bgColor === "transparent"
+                  ? "transparent"
+                  : activeSub.bgColor || "rgba(9, 13, 22, 0.85)",
               borderRadius: 10,
               padding: "10px 18px",
               textAlign: activeSub.align || "center",

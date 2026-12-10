@@ -22,7 +22,7 @@ const serverEnvSchema = z.object({
   CLOUDINARY_FOLDER: z.string().default("goonj"),
 
   MAX_IMAGE_MB: z.coerce.number().positive().default(10),
-  MAX_VIDEO_MB: z.coerce.number().positive().default(100),
+  MAX_VIDEO_MB: z.coerce.number().positive().default(2048),
   MAX_AUDIO_MB: z.coerce.number().positive().default(50),
   MAX_PDF_MB: z.coerce.number().positive().default(10),
 

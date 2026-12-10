@@ -75,7 +75,7 @@ export default function KonvaPlayerOverlay({
             const isSel = clip.id === selectedClipId;
             const isBase =
               (clip.kind === "video" || clip.kind === "image") &&
-              clip.trackId !== "track-overlay";
+              !clip.trackId.startsWith("track-overlay");
             const setCursor = (c: string) => {
               const container = stageRef.current?.container();
               if (container) container.style.cursor = c;
