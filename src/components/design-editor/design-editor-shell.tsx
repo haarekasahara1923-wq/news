@@ -306,12 +306,19 @@ export function DesignEditorShell({ projectId }: { projectId: string }) {
       <div className="flex items-center justify-between gap-2 overflow-x-auto whitespace-nowrap border-b border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200">
         <div className="flex shrink-0 items-center gap-2">
           <Link
+            href="/admin"
+            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700"
+            title="Go to Home Dashboard"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Home</span>
+          </Link>
+          <Link
             href={`/editor/${projectId}`}
             className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Back to News Editor</span>
-            <span className="sm:hidden">Back</span>
+            <span className="hidden sm:inline">News Editor</span>
+            <span className="sm:hidden">Scene</span>
           </Link>
           <span className="hidden md:inline-flex items-center gap-1 font-semibold text-sky-400">
             <Sparkles className="h-3.5 w-3.5" />

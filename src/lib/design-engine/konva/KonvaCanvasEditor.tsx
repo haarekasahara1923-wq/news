@@ -38,6 +38,7 @@ import {
   Hand,
   Image as ImageIcon,
   ImagePlus,
+  Keyboard,
   Languages,
   Layers,
   LayoutTemplate,
@@ -62,6 +63,16 @@ import {
   AiPromptStudioModal,
   type AiStudioResult,
 } from "@/components/ai/AiPromptStudioModal";
+import { ColorDropperButton } from "@/components/shared/ColorDropperButton";
+import { ShortcutsModal } from "@/components/shared/ShortcutsModal";
+import {
+  DEFAULT_DESIGN_SHORTCUTS,
+  type ShortcutActionId,
+  type ShortcutBinding,
+  loadShortcuts,
+  matchesShortcut,
+  saveShortcuts,
+} from "@/lib/shortcuts";
 import {
   type BadgeLayer,
   type DesignLayer,
@@ -629,6 +640,10 @@ export default function KonvaCanvasEditor({
   >("inspector");
   const [dragLayerId, setDragLayerId] = useState<string | null>(null);
   const [showAiStudio, setShowAiStudio] = useState(false);
+  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [shortcuts, setShortcuts] = useState<ShortcutBinding[]>(() =>
+    loadShortcuts("myportal:designShortcuts", DEFAULT_DESIGN_SHORTCUTS)
+  );
   const [showMoreTools, setShowMoreTools] = useState(false);
   const [showCropPanel, setShowCropPanel] = useState(false);
   const [bgTolerance, setBgTolerance] = useState(0.2);
@@ -939,42 +954,51 @@ export default function KonvaCanvasEditor({
   };
 
   useEffect(() => {
+    const shortcutMap = new Map<ShortcutActionId, string>(
+      shortcuts.map((s) => [s.id, s.combo])
+    );
+    const match = (e: KeyboardEvent, id: ShortcutActionId) => {
+      const combo = shortcutMap.get(id);
+      return combo ? matchesShortcut(e, combo) : false;
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       const isEditingInput =
         tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
-      const key = e.key.toLowerCase();
 
-      if ((e.ctrlKey || e.metaKey) && key === "z") {
+      if (match(e, "undo")) {
         if (isEditingInput) return;
         e.preventDefault();
-        if (e.shiftKey) redo();
-        else undo();
-      } else if ((e.ctrlKey || e.metaKey) && key === "y") {
+        undo();
+      } else if (match(e, "redo")) {
+        if (isEditingInput) return;
         e.preventDefault();
         redo();
       } else if (
-        (e.ctrlKey || e.metaKey) &&
-        (key === "b" || key === "i" || key === "u") &&
+        (match(e, "bold") || match(e, "italic") || match(e, "underline")) &&
         selectedId
       ) {
         const sel = designRef.current.layers.find((l) => l.id === selectedId);
         if (sel && sel.type === "text") {
           e.preventDefault();
-          if (key === "b") {
+          if (match(e, "bold")) {
             updateLayer(sel.id, {
               fontWeight: Number(sel.fontWeight) >= 700 ? "400" : "700",
             });
-          } else if (key === "i") {
+          } else if (match(e, "italic")) {
             updateLayer(sel.id, {
               fontStyle: sel.fontStyle === "italic" ? "normal" : "italic",
             });
-          } else if (key === "u") {
+          } else if (match(e, "underline")) {
             updateLayer(sel.id, {
               textDecoration: sel.textDecoration === "underline" ? "" : "underline",
             });
           }
         }
+      } else if (match(e, "duplicate") && selectedId && !isEditingInput) {
+        e.preventDefault();
+        duplicateLayer(selectedId);
       } else if (
         !isEditingInput &&
         (e.key === "Delete" || e.key === "Backspace") &&
@@ -986,7 +1010,7 @@ export default function KonvaCanvasEditor({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [undo, redo, selectedId, deleteLayer, updateLayer]);
+  }, [shortcuts, undo, redo, selectedId, deleteLayer, duplicateLayer, updateLayer]);
 
   const addTextLayer = () => {
     const id = `text-${Date.now().toString(36)}`;
@@ -1803,6 +1827,15 @@ export default function KonvaCanvasEditor({
             >
               <Download className="h-3.5 w-3.5" />
               JPG
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowShortcutsModal(true)}
+              className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700"
+              title="Setup & Edit Keyboard Shortcuts"
+            >
+              <Keyboard className="h-3.5 w-3.5 text-amber-400" />
+              <span className="hidden sm:inline">Shortcuts</span>
             </button>
             <button
               type="button"
@@ -2893,7 +2926,13 @@ export default function KonvaCanvasEditor({
                         letterSpacing={layer.letterSpacing}
                         padding={layer.padding}
                         onClick={() => setSelectedId(layer.id)}
-                        onTap={() => setSelectedId(layer.id)}
+                        onTap={() => {
+                          if (selectedId === layer.id && !layer.locked) {
+                            setEditingTextId(layer.id);
+                          } else {
+                            setSelectedId(layer.id);
+                          }
+                        }}
                         onDblClick={() => {
                           if (!layer.locked) setEditingTextId(layer.id);
                         }}
@@ -2942,7 +2981,13 @@ export default function KonvaCanvasEditor({
                         opacity={layer.opacity}
                         draggable={!layer.locked && toolMode === "select"}
                         onClick={() => setSelectedId(layer.id)}
-                        onTap={() => setSelectedId(layer.id)}
+                        onTap={() => {
+                          if (selectedId === layer.id && !layer.locked) {
+                            setEditingTextId(layer.id);
+                          } else {
+                            setSelectedId(layer.id);
+                          }
+                        }}
                         onDblClick={() => {
                           if (!layer.locked) setEditingTextId(layer.id);
                         }}
@@ -3726,14 +3771,23 @@ export default function KonvaCanvasEditor({
                     <div className="grid grid-cols-2 gap-2">
                       <label className="block space-y-1">
                         <span className="text-slate-400">Color</span>
-                        <input
-                          type="color"
-                          value={selectedLayer.fill}
-                          onChange={(e) =>
-                            updateLayer(selectedLayer.id, { fill: e.target.value })
-                          }
-                          className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800"
-                        />
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="color"
+                            value={selectedLayer.fill}
+                            onChange={(e) =>
+                              updateLayer(selectedLayer.id, { fill: e.target.value })
+                            }
+                            className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800"
+                          />
+                          <ColorDropperButton
+                            onPick={(hex) =>
+                              updateLayer(selectedLayer.id, { fill: hex })
+                            }
+                            onStatus={setStatusNote}
+                            title="Match color from screen (Dropper)"
+                          />
+                        </div>
                       </label>
                       <label className="block space-y-1">
                         <span className="text-slate-400">Align</span>
@@ -4492,6 +4546,18 @@ export default function KonvaCanvasEditor({
           }
           setShowAiStudio(false);
         }}
+      />
+
+      <ShortcutsModal
+        open={showShortcutsModal}
+        title="Konva Flyer Shortcuts Setup"
+        shortcuts={shortcuts}
+        defaults={DEFAULT_DESIGN_SHORTCUTS}
+        onChange={(next) => {
+          setShortcuts(next);
+          saveShortcuts("myportal:designShortcuts", next);
+        }}
+        onClose={() => setShowShortcutsModal(false)}
       />
     </div>
   );

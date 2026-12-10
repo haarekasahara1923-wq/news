@@ -17,11 +17,14 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  Download,
   Eye,
   EyeOff,
   FilePlus2,
   Film,
   Image as ImageIcon,
+  Keyboard,
+  Languages,
   Layers,
   Lock,
   Mic,
@@ -50,6 +53,45 @@ import {
   AiPromptStudioModal,
   type AiStudioResult,
 } from "@/components/ai/AiPromptStudioModal";
+import { ColorDropperButton } from "@/components/shared/ColorDropperButton";
+import { ShortcutsModal } from "@/components/shared/ShortcutsModal";
+import { downloadToDevice } from "@/lib/download-client";
+import {
+  DEFAULT_VIDEO_SHORTCUTS,
+  type ShortcutActionId,
+  type ShortcutBinding,
+  loadShortcuts,
+  matchesShortcut,
+  saveShortcuts,
+} from "@/lib/shortcuts";
+
+function getLocalMediaDuration(file: File): Promise<number | null> {
+  if (typeof document === "undefined") return Promise.resolve(null);
+  const isAudio = file.type.startsWith("audio/");
+  const isVideo = file.type.startsWith("video/");
+  if (!isAudio && !isVideo) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const el = document.createElement(isAudio ? "audio" : "video");
+    const objUrl = URL.createObjectURL(file);
+    const timer = setTimeout(() => {
+      URL.revokeObjectURL(objUrl);
+      resolve(null);
+    }, 5000);
+    el.preload = "metadata";
+    el.onloadedmetadata = () => {
+      clearTimeout(timer);
+      const d = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : null;
+      URL.revokeObjectURL(objUrl);
+      resolve(d);
+    };
+    el.onerror = () => {
+      clearTimeout(timer);
+      URL.revokeObjectURL(objUrl);
+      resolve(null);
+    };
+    el.src = objUrl;
+  });
+}
 import { EditorComposition } from "@/remotion/video/EditorComposition";
 import {
   type GoonjVideoProject,
@@ -144,6 +186,11 @@ export function TimelineEditorShell({
   const [showAiStudio, setShowAiStudio] = useState(false);
   const [showSplitModal, setShowSplitModal] = useState(false);
   const [splitTimeInput, setSplitTimeInput] = useState<number>(0);
+  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [shortcuts, setShortcuts] = useState<ShortcutBinding[]>(() =>
+    loadShortcuts("myportal:videoShortcuts", DEFAULT_VIDEO_SHORTCUTS)
+  );
+  const [downloadMp4Url, setDownloadMp4Url] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [renderStatus, setRenderStatus] = useState<string | null>(null);
   const [rendering, setRendering] = useState(false);
@@ -676,34 +723,42 @@ export function TimelineEditorShell({
   }, [timelineReady]);
 
   useEffect(() => {
+    const shortcutMap = new Map<ShortcutActionId, string>(
+      shortcuts.map((s) => [s.id, s.combo])
+    );
+    const match = (e: KeyboardEvent, id: ShortcutActionId) => {
+      const combo = shortcutMap.get(id);
+      return combo ? matchesShortcut(e, combo) : false;
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       const isInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
       const key = e.key.toLowerCase();
 
       if (
-        (e.ctrlKey || e.metaKey) &&
         selectedClipId &&
-        (key === "b" ||
-          key === "i" ||
-          key === "u" ||
-          key === "]" ||
-          key === "[" ||
-          (e.shiftKey && (key === "l" || key === "e" || key === "r")))
+        (match(e, "bold") ||
+          match(e, "italic") ||
+          match(e, "underline") ||
+          ((e.ctrlKey || e.metaKey) &&
+            (key === "]" ||
+              key === "[" ||
+              (e.shiftKey && (key === "l" || key === "e" || key === "r")))))
       ) {
         const sel = projectRef.current?.clips.find((c) => c.id === selectedClipId);
         if (sel && (sel.kind === "text" || sel.kind === "badge" || sel.kind === "subtitle")) {
           e.preventDefault();
           e.stopPropagation();
-          if (key === "b") {
+          if (match(e, "bold")) {
             updateClip(sel.id, {
               fontWeight: Number(sel.fontWeight ?? "700") >= 700 ? "400" : "800",
             });
-          } else if (key === "i") {
+          } else if (match(e, "italic")) {
             updateClip(sel.id, {
               fontStyle: sel.fontStyle === "italic" ? "normal" : "italic",
             });
-          } else if (key === "u") {
+          } else if (match(e, "underline")) {
             updateClip(sel.id, {
               textDecoration: sel.textDecoration === "underline" ? "" : "underline",
             });
@@ -751,18 +806,18 @@ export function TimelineEditorShell({
         setSelectedClipId(null);
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && key === "d" && selectedClipId) {
+      if (match(e, "duplicate") && selectedClipId) {
         e.preventDefault();
         commitProject((prev) => duplicateClip(prev, selectedClipId));
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && key === "s") {
+      if (match(e, "save")) {
         e.preventDefault();
         if (projectRef.current) saveToServer(projectRef.current, true);
         return;
       }
 
-      if (e.code === "Space" || key === "k") {
+      if (match(e, "playPause") || key === "k") {
         e.preventDefault();
         togglePlay();
       } else if (key === "j") {
@@ -771,23 +826,22 @@ export function TimelineEditorShell({
       } else if (key === "l") {
         e.preventDefault();
         seekToSec(currentSec + 1);
-      } else if (key === "s" && selectedClipId) {
+      } else if (match(e, "split") && selectedClipId) {
         e.preventDefault();
         commitProject((prev) => splitClipAtTime(prev, selectedClipId, currentSec));
-      } else if ((e.ctrlKey || e.metaKey) && key === "z") {
+      } else if (match(e, "undo")) {
         e.preventDefault();
-        if (e.shiftKey) redo();
-        else undo();
-      } else if ((e.ctrlKey || e.metaKey) && key === "y") {
+        undo();
+      } else if (match(e, "redo")) {
         e.preventDefault();
         redo();
-      } else if (key === "t" && !e.ctrlKey && !e.metaKey) {
+      } else if (match(e, "addText")) {
         e.preventDefault();
         addQuickClipRef.current?.("text");
-      } else if (key === "c" && !e.ctrlKey && !e.metaKey) {
+      } else if (match(e, "addSubtitle")) {
         e.preventDefault();
         addQuickClipRef.current?.("subtitle");
-      } else if (key === "b" && !e.ctrlKey && !e.metaKey) {
+      } else if (match(e, "addBadge")) {
         e.preventDefault();
         addQuickClipRef.current?.("badge");
       } else if (
@@ -802,6 +856,7 @@ export function TimelineEditorShell({
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [
+    shortcuts,
     togglePlay,
     seekToSec,
     currentSec,
@@ -820,6 +875,7 @@ export function TimelineEditorShell({
     setUploadProgress(0);
     setStatusNote(`Uploading ${file.name}...`);
     try {
+      const localDur = await getLocalMediaDuration(file);
       const res = await uploadFileToCloudinary({
         file,
         onProgress: (pct) => {
@@ -827,6 +883,7 @@ export function TimelineEditorShell({
           setStatusNote(`Uploading ${file.name}... ${pct}%`);
         },
       });
+      const resolvedDuration = localDur ?? res.durationSec ?? 5;
       const dims = getVideoDimensions(cur.meta.ratio);
       const isAudio = res.kind === "audio";
       const trackId = isAudio ? "track-music" : "track-video";
@@ -844,7 +901,7 @@ export function TimelineEditorShell({
         kind: isAudio ? "audio" : res.kind === "video" ? "video" : "image",
         name: file.name.slice(0, 24),
         startSec: Number(nextStart.toFixed(2)),
-        durationSec: res.durationSec ? Math.min(60, Math.max(2, res.durationSec)) : 5,
+        durationSec: Math.max(1, Number(resolvedDuration.toFixed(2))),
         sourceUrl: res.secureUrl,
         proxyUrl: isAudio
           ? res.secureUrl
@@ -1024,7 +1081,8 @@ export function TimelineEditorShell({
   const addOverlayClip = (
     kind: "image" | "video",
     sourceUrl: string,
-    name: string
+    name: string,
+    durationSec = 5
   ) => {
     const cur = projectRef.current;
     if (!cur) return;
@@ -1033,7 +1091,8 @@ export function TimelineEditorShell({
     const boxW = Math.round(dims.width * 0.45);
     const boxH = Math.round(dims.height * 0.35);
     const startSec = Number((Math.floor(currentSec * 30) / 30).toFixed(3));
-    const endSec = startSec + 5;
+    const safeDur = Math.max(1, Number(durationSec.toFixed(2)));
+    const endSec = startSec + safeDur;
 
     const overlaySlots = ["track-overlay", "track-overlay-2", "track-overlay-3"] as const;
     const slotLabels: Record<string, string> = {
@@ -1064,7 +1123,7 @@ export function TimelineEditorShell({
       kind,
       name: name.slice(0, 24),
       startSec,
-      durationSec: 5,
+      durationSec: safeDur,
       sourceUrl,
       proxyUrl: buildCloudinaryProxyUrl(sourceUrl, proxyWidth),
       cloudinaryPublicId: "",
@@ -1145,6 +1204,7 @@ export function TimelineEditorShell({
     setUploadProgress(0);
     setStatusNote(`Uploading overlay ${file.name}...`);
     try {
+      const localDur = await getLocalMediaDuration(file);
       const res = await uploadFileToCloudinary({
         file,
         onProgress: (pct) => {
@@ -1155,7 +1215,8 @@ export function TimelineEditorShell({
       addOverlayClip(
         res.kind === "video" ? "video" : "image",
         res.secureUrl,
-        file.name
+        file.name,
+        localDur ?? res.durationSec ?? 5
       );
     } catch (err) {
       setStatusNote(
@@ -1234,7 +1295,8 @@ export function TimelineEditorShell({
   const handleRenderMp4 = async () => {
     if (!videoProjectId || !project) return;
     setRendering(true);
-    setRenderStatus("Checking safety & queueing Remotion render...");
+    setDownloadMp4Url(null);
+    setRenderStatus("Saving & queueing MP4 render...");
     try {
       await saveToServer(project, true);
       const res = await fetch(`/api/video-projects/${videoProjectId}/export`, {
@@ -1244,13 +1306,45 @@ export function TimelineEditorShell({
         error?: string;
         job?: { id: string; status: string };
       };
-      if (!res.ok) {
+      if (!res.ok || !data.job?.id) {
         setRenderStatus(data.error || "Render failed");
+        setRendering(false);
         return;
       }
-      setRenderStatus(
-        `Queued Render Job (${data.job?.id.slice(0, 8)}…) — track in Archive / News Editor`
-      );
+
+      const jobId = data.job.id;
+      setRenderStatus(`Rendering MP4 (${jobId.slice(0, 8)}…) 10%`);
+
+      // Poll job status until succeeded or failed
+      for (let attempt = 0; attempt < 90; attempt++) {
+        await new Promise((r) => setTimeout(r, 2500));
+        const pollRes = await fetch(`/api/render/${jobId}`);
+        if (!pollRes.ok) continue;
+        const pollData = (await pollRes.json()) as {
+          job?: { status?: string; progress?: number; errorMessage?: string | null };
+          export?: { cloudinaryUrl?: string | null } | null;
+        };
+        const status = pollData.job?.status;
+        const pct = pollData.job?.progress ?? 20;
+        if (status === "succeeded" && pollData.export?.cloudinaryUrl) {
+          const url = pollData.export.cloudinaryUrl;
+          setDownloadMp4Url(url);
+          setRenderStatus("Video Ready! Click Download MP4");
+          setRendering(false);
+          const safeName = `${(project.meta.title || "video").replace(/[^a-z0-9_-]+/gi, "_")}.mp4`;
+          await downloadToDevice(url, safeName);
+          return;
+        }
+        if (status === "failed" || status === "cancelled") {
+          setRenderStatus(
+            pollData.job?.errorMessage || "Cloud render failed — check Render settings"
+          );
+          setRendering(false);
+          return;
+        }
+        setRenderStatus(`Rendering MP4... ${pct}%`);
+      }
+      setRenderStatus("Render still processing — check Archive shortly");
     } catch {
       setRenderStatus("Failed to queue render");
     } finally {
@@ -1466,10 +1560,10 @@ export function TimelineEditorShell({
               router.push("/admin");
             }}
             className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 hover:bg-slate-700"
-            title="Back to Admin Dashboard"
+            title="Go to Home Dashboard"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Back
+            Home
           </button>
           <Link
             href={`/editor/${legacyProjectId}`}
@@ -1547,7 +1641,16 @@ export function TimelineEditorShell({
             title="Open last edited / recent videos"
           >
             <Clock className="h-3.5 w-3.5 text-sky-400" />
-            Recent
+            Last / Recent
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowShortcutsModal(true)}
+            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 hover:bg-slate-700"
+            title="Setup & Edit Keyboard Shortcuts"
+          >
+            <Keyboard className="h-3.5 w-3.5 text-amber-400" />
+            <span className="hidden md:inline">Shortcuts</span>
           </button>
           <button
             type="button"
@@ -1625,11 +1728,14 @@ export function TimelineEditorShell({
 
           <button
             type="button"
-            onClick={() => saveToServer(project, true)}
+            onClick={async () => {
+              await saveToServer(project, true);
+              setStatusNote("Video project saved!");
+            }}
             className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 hover:bg-slate-700"
           >
             <Save className="h-3.5 w-3.5" />
-            Save
+            {savingState === "saving" ? "Saving..." : "Save"}
           </button>
 
           <button
@@ -1639,8 +1745,22 @@ export function TimelineEditorShell({
             className="inline-flex items-center gap-1 rounded bg-blue-600 px-3 py-1.5 font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            {rendering ? "Queueing..." : "Render MP4"}
+            {rendering ? "Rendering..." : "Export MP4"}
           </button>
+
+          {downloadMp4Url && (
+            <button
+              type="button"
+              onClick={() => {
+                const safeName = `${(project.meta.title || "video").replace(/[^a-z0-9_-]+/gi, "_")}.mp4`;
+                downloadToDevice(downloadMp4Url, safeName);
+              }}
+              className="inline-flex items-center gap-1 rounded bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-500"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download MP4
+            </button>
+          )}
         </div>
       </header>
 
@@ -2996,6 +3116,17 @@ export function TimelineEditorShell({
           </div>
         </div>
       )}
+      <ShortcutsModal
+        open={showShortcutsModal}
+        title="Video Editor Shortcuts Setup"
+        shortcuts={shortcuts}
+        defaults={DEFAULT_VIDEO_SHORTCUTS}
+        onChange={(next) => {
+          setShortcuts(next);
+          saveShortcuts("myportal:videoShortcuts", next);
+        }}
+        onClose={() => setShowShortcutsModal(false)}
+      />
     </div>
   );
 }
@@ -3075,6 +3206,36 @@ function ClipInspector({
 }) {
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const [tab, setTab] = useState<"basic" | "pos" | "fx" | "audio">("basic");
+  const [translating, setTranslating] = useState<"en" | "hi" | null>(null);
+
+  const handleTranslateClipText = async (targetLang: "en" | "hi") => {
+    if (!clip || !clip.text.trim()) return;
+    setTranslating(targetLang);
+    try {
+      const res = await fetch("/api/ai/alter", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "translate",
+          text: clip.text,
+          language: targetLang,
+          tone: "serious",
+        }),
+      });
+      const data = (await res.json()) as {
+        alteredText?: string;
+        headline?: string;
+        result?: { alteredText?: string; headline?: string };
+      };
+      const payload = data.result ?? data;
+      const out = payload.alteredText || payload.headline;
+      if (res.ok && out) {
+        onUpdate({ text: out });
+      }
+    } finally {
+      setTranslating(null);
+    }
+  };
 
   useEffect(() => {
     if (textFocusTick && textAreaRef.current) {
@@ -3249,14 +3410,39 @@ function ClipInspector({
         clip.kind === "badge" ||
         clip.kind === "subtitle") && (
         <>
-          <label className="block space-y-1">
-            <span className="text-slate-400">
-              {clip.kind === "subtitle"
-                ? "Subtitle Text (Hindi / English)"
-                : "Text (Hindi / English)"}
-            </span>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-slate-400">
+                {clip.kind === "subtitle"
+                  ? "Subtitle Text (Hindi / English)"
+                  : "Text (Hindi / English)"}
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={translating !== null}
+                  onClick={() => handleTranslateClipText("en")}
+                  className="inline-flex items-center gap-0.5 rounded bg-indigo-700/80 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-indigo-600 disabled:opacity-50"
+                  title="Translate to English"
+                >
+                  <Languages className="h-3 w-3" />
+                  {translating === "en" ? "..." : "→ EN"}
+                </button>
+                <button
+                  type="button"
+                  disabled={translating !== null}
+                  onClick={() => handleTranslateClipText("hi")}
+                  className="inline-flex items-center gap-0.5 rounded bg-violet-700/80 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-violet-600 disabled:opacity-50"
+                  title="Translate to Hindi"
+                >
+                  <Languages className="h-3 w-3" />
+                  {translating === "hi" ? "..." : "→ हिंदी"}
+                </button>
+              </div>
+            </div>
             <textarea
               ref={textAreaRef}
+              autoFocus={!!textFocusTick}
               rows={3}
               value={clip.text}
               placeholder={
@@ -3264,6 +3450,7 @@ function ClipInspector({
                   ? "Type subtitle here..."
                   : "Type text here..."
               }
+              onClick={(e) => e.currentTarget.focus()}
               onChange={(e) => onUpdate({ text: e.target.value })}
               onKeyDown={(e) => {
                 const k = e.key.toLowerCase();
@@ -3274,7 +3461,7 @@ function ClipInspector({
               }}
               className="w-full rounded border border-slate-700 bg-slate-800 p-2 text-white focus:border-cyan-500 focus:outline-none"
             />
-          </label>
+          </div>
           <div className="space-y-1.5">
             <span className="text-slate-400">
               Style &amp; Shortcuts (Ctrl+B/I/U, Ctrl+[/], Ctrl+Shift+L/E/R)
@@ -3365,12 +3552,18 @@ function ClipInspector({
           <div className="grid grid-cols-2 gap-2">
             <label className="block space-y-1">
               <span className="text-slate-400">Text Color</span>
-              <input
-                type="color"
-                value={clip.fill || "#ffffff"}
-                onChange={(e) => onUpdate({ fill: e.target.value })}
-                className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800 p-0.5"
-              />
+              <div className="flex items-center gap-1">
+                <input
+                  type="color"
+                  value={clip.fill || "#ffffff"}
+                  onChange={(e) => onUpdate({ fill: e.target.value })}
+                  className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800 p-0.5"
+                />
+                <ColorDropperButton
+                  onPick={(hex) => onUpdate({ fill: hex })}
+                  title="Match text color from screen (Dropper)"
+                />
+              </div>
             </label>
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-1">
@@ -3400,16 +3593,22 @@ function ClipInspector({
                     : "Remove BG"}
                 </button>
               </div>
-              <input
-                type="color"
-                value={
-                  clip.bgColor && clip.bgColor.startsWith("#")
-                    ? clip.bgColor
-                    : "#000000"
-                }
-                onChange={(e) => onUpdate({ bgColor: e.target.value })}
-                className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800 p-0.5"
-              />
+              <div className="flex items-center gap-1">
+                <input
+                  type="color"
+                  value={
+                    clip.bgColor && clip.bgColor.startsWith("#")
+                      ? clip.bgColor
+                      : "#000000"
+                  }
+                  onChange={(e) => onUpdate({ bgColor: e.target.value })}
+                  className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800 p-0.5"
+                />
+                <ColorDropperButton
+                  onPick={(hex) => onUpdate({ bgColor: hex })}
+                  title="Match background color from screen (Dropper)"
+                />
+              </div>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2">

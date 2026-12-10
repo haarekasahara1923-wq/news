@@ -386,18 +386,28 @@ const ClipVisualInner: React.FC<{
             }}
           />
         ) : (
-          <OffthreadVideo
-            src={mediaUrl}
-            startFrom={Math.round(clip.trimInSec * fps)}
-            playbackRate={clip.freeze ? 0.0001 : clip.speed}
-            volume={trackMuted || clip.freeze ? 0 : clip.volume}
-            style={{
-              position: "relative",
-              width: "100%",
-              height: "100%",
-              objectFit: clip.fitMode === "fit" ? "contain" : "cover",
-            }}
-          />
+          <>
+            <OffthreadVideo
+              src={mediaUrl}
+              startFrom={Math.round(clip.trimInSec * fps)}
+              playbackRate={clip.freeze ? 0.0001 : clip.speed}
+              volume={0}
+              style={{
+                position: "relative",
+                width: "100%",
+                height: "100%",
+                objectFit: clip.fitMode === "fit" ? "contain" : "cover",
+              }}
+            />
+            {!trackMuted && !clip.freeze && clip.volume > 0 && (
+              <Audio
+                src={clip.sourceUrl || mediaUrl}
+                startFrom={Math.round(clip.trimInSec * fps)}
+                volume={clip.volume}
+                playbackRate={clip.speed}
+              />
+            )}
+          </>
         )}
         {renderOverlays()}
       </div>

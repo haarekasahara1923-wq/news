@@ -1,7 +1,14 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Link2, Mic, MicOff, Sparkles, Wand2, X } from "lucide-react";
+import { FileText, Link2, Mic, MicOff, Plus, Sparkles, Wand2, X } from "lucide-react";
+
+interface AttachedPromptFile {
+  name: string;
+  mimeType: string;
+  dataUrl?: string;
+  textContent?: string;
+}
 
 export interface AiStudioResult {
   headline: string;
@@ -53,6 +60,7 @@ export function AiPromptStudioModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AiStudioResult | null>(null);
+  const [attachment, setAttachment] = useState<AttachedPromptFile | null>(null);
   const recRef = useRef<SpeechRecognitionInstance | null>(null);
 
   useEffect(() => {
@@ -130,9 +138,42 @@ export function AiPromptStudioModal({
     }
   };
 
+  const handleAttachFile = async (file: File) => {
+    setError(null);
+    if (file.type.startsWith("image/")) {
+      if (file.size > 5 * 1024 * 1024) {
+        setError("Attached image must be under 5 MB.");
+        return;
+      }
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ""));
+        reader.onerror = () => reject(new Error("Failed to read image"));
+        reader.readAsDataURL(file);
+      });
+      setAttachment({
+        name: file.name,
+        mimeType: file.type || "image/jpeg",
+        dataUrl,
+      });
+      return;
+    }
+
+    try {
+      const txt = await file.text();
+      setAttachment({
+        name: file.name,
+        mimeType: file.type || "text/plain",
+        textContent: txt.slice(0, 15000),
+      });
+    } catch {
+      setError("Could not read attached file.");
+    }
+  };
+
   const handleGenerate = async () => {
-    if (!prompt.trim() && !url.trim()) {
-      setError("Enter a prompt, paste news text, paste a link, or speak using the Mic.");
+    if (!prompt.trim() && !url.trim() && !attachment) {
+      setError("Enter a prompt, attach an image/file (+), paste a link, or speak using the Mic.");
       return;
     }
     setLoading(true);
@@ -146,6 +187,7 @@ export function AiPromptStudioModal({
           url: url.trim(),
           language,
           tone,
+          attachment,
         }),
       });
       const data = (await res.json()) as { result?: AiStudioResult; error?: string };
@@ -191,6 +233,23 @@ export function AiPromptStudioModal({
                 Prompt / Copied News Text
               </span>
               <div className="flex items-center gap-1.5">
+                <label
+                  className="inline-flex cursor-pointer items-center gap-1 rounded bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-600"
+                  title="Attach Image or Text File (+)"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Attach</span>
+                  <input
+                    type="file"
+                    accept="image/*,.txt,.md,.csv,.srt,.vtt,.json"
+                    className="sr-only"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleAttachFile(f);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
                 <select
                   value={voiceLang}
                   onChange={(e) => setVoiceLang(e.target.value as "hi-IN" | "en-IN")}
@@ -227,9 +286,36 @@ export function AiPromptStudioModal({
               rows={4}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Yahan prompt likhein, kisi news ko paste karein, ya Mic dabakar bolkar batayein..."
+              placeholder="Yahan prompt likhein, kisi news ko paste karein, + Attach se image/file lagayein, ya Mic dabakar bolkar batayein..."
               className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-xs text-white placeholder:text-slate-500 focus:border-violet-500 focus:outline-none"
             />
+            {attachment && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-700/50 bg-emerald-950/30 px-2.5 py-1.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  {attachment.dataUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={attachment.dataUrl}
+                      alt={attachment.name}
+                      className="h-8 w-8 rounded object-cover"
+                    />
+                  ) : (
+                    <FileText className="h-4 w-4 shrink-0 text-emerald-400" />
+                  )}
+                  <span className="truncate text-[11px] text-emerald-200">
+                    Attached: {attachment.name}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAttachment(null)}
+                  className="rounded bg-slate-800 p-1 text-slate-300 hover:bg-slate-700 hover:text-white"
+                  title="Remove attachment"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            )}
           </div>
 
           {/* News Article Link */}

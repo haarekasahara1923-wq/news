@@ -20,7 +20,6 @@ interface QuickActionHubProps {
 
 export function QuickActionHub({
   adminName,
-  latestProjectId,
 }: QuickActionHubProps) {
   const router = useRouter();
   const [launching, setLaunching] = useState<"design" | "timeline" | null>(null);
@@ -34,10 +33,6 @@ export function QuickActionHub({
 
   const openEditorMode = async (mode: "design" | "timeline") => {
     setError(null);
-    if (latestProjectId && mode === "design") {
-      router.push(`/editor/${latestProjectId}/${mode}`);
-      return;
-    }
     setLaunching(mode);
     try {
       const res = await fetch("/api/projects", {

@@ -10,6 +10,15 @@ const studioReqSchema = z.object({
   url: z.string().trim().max(2000).optional().default(""),
   language: z.enum(["hi", "hinglish", "en"]).default("hi"),
   tone: z.enum(["serious", "neutral", "energetic"]).default("serious"),
+  attachment: z
+    .object({
+      name: z.string().max(255),
+      mimeType: z.string().max(120),
+      dataUrl: z.string().max(8_000_000).optional(),
+      textContent: z.string().max(20000).optional(),
+    })
+    .nullable()
+    .optional(),
 });
 
 const studioOutSchema = z.object({
@@ -106,7 +115,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const { prompt, url, language, tone } = parsed.data;
+    const { prompt, url, language, tone, attachment } = parsed.data;
     const inlineUrlMatch = prompt.match(/https?:\/\/[^\s"'<>]+/i);
     const targetUrl = (url || inlineUrlMatch?.[0] || "").trim();
 
@@ -115,9 +124,9 @@ export async function POST(req: Request) {
       fetchedArticle = await fetchArticleFromUrl(targetUrl);
     }
 
-    if (!prompt && !fetchedArticle) {
+    if (!prompt && !fetchedArticle && !attachment) {
       return NextResponse.json(
-        { error: targetUrl ? "Could not fetch content from the provided URL. Paste the news text instead." : "Enter a prompt, news text, or news link first." },
+        { error: targetUrl ? "Could not fetch content from the provided URL. Paste the news text instead." : "Enter a prompt, attach an image/file, paste a link, or speak using the Mic." },
         { status: 400 }
       );
     }
@@ -156,6 +165,12 @@ RULES:
 
     const combinedInput = [
       prompt ? `USER PROMPT / PASTED NEWS:\n${prompt}` : "",
+      attachment?.textContent
+        ? `ATTACHED FILE (${attachment.name}):\n${attachment.textContent.slice(0, 12000)}`
+        : "",
+      attachment?.dataUrl
+        ? `ATTACHED IMAGE (${attachment.name}): Analyze the attached image carefully and incorporate its visual facts/text into the news content.`
+        : "",
       fetchedArticle ? `FETCHED ARTICLE (${fetchedArticle.url}):\n${fetchedArticle.text}` : "",
     ]
       .filter(Boolean)
@@ -169,13 +184,25 @@ RULES:
     if (env.GEMINI_API_KEY) {
       try {
         const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${env.GEMINI_MODEL}:generateContent?key=${env.GEMINI_API_KEY}`;
+        const geminiParts: Array<Record<string, unknown>> = [{ text: combinedInput }];
+        if (attachment?.dataUrl && attachment.dataUrl.includes(",")) {
+          const base64Data = attachment.dataUrl.split(",")[1] ?? "";
+          if (base64Data) {
+            geminiParts.push({
+              inlineData: {
+                mimeType: attachment.mimeType || "image/jpeg",
+                data: base64Data,
+              },
+            });
+          }
+        }
         const res = await fetch(apiUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal: AbortSignal.timeout(30000),
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents: [{ role: "user", parts: [{ text: combinedInput }] }],
+            contents: [{ role: "user", parts: geminiParts }],
             generationConfig: { temperature: 0.3, responseMimeType: "application/json" },
           }),
         });
