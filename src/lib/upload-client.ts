@@ -141,7 +141,12 @@ export async function uploadVideoToR2(options: {
       }
     };
 
-    xhr.onerror = () => reject(new Error("Network error during R2 video upload"));
+    xhr.onerror = () =>
+      reject(
+        new Error(
+          "Network/CORS error during R2 video upload. Check R2 CORS policy allows PUT & Content-Type."
+        )
+      );
     xhr.send(options.file);
   });
 

@@ -117,7 +117,11 @@ import {
   buildStarterVideoProject,
   reframeVideoProject,
 } from "@/lib/video-timeline/presets";
-import { uploadFileToCloudinary } from "@/lib/upload-client";
+import {
+  detectMediaKind,
+  uploadFileToCloudinary,
+  uploadVideoToR2,
+} from "@/lib/upload-client";
 import {
   removeBackgroundFromUrl,
   type BgRemoveMode,
@@ -876,11 +880,15 @@ export function TimelineEditorShell({
     setStatusNote(`Uploading ${file.name}...`);
     try {
       const localDur = await getLocalMediaDuration(file);
-      const res = await uploadFileToCloudinary({
+      const isVideoFile = detectMediaKind(file) === "video";
+      const uploader = isVideoFile ? uploadVideoToR2 : uploadFileToCloudinary;
+      const res = await uploader({
         file,
         onProgress: (pct) => {
           setUploadProgress(pct);
-          setStatusNote(`Uploading ${file.name}... ${pct}%`);
+          setStatusNote(
+            `Uploading ${file.name}${isVideoFile ? " to R2" : ""}... ${pct}%`
+          );
         },
       });
       const resolvedDuration = localDur ?? res.durationSec ?? 5;
@@ -1205,11 +1213,15 @@ export function TimelineEditorShell({
     setStatusNote(`Uploading overlay ${file.name}...`);
     try {
       const localDur = await getLocalMediaDuration(file);
-      const res = await uploadFileToCloudinary({
+      const isVideoFile = detectMediaKind(file) === "video";
+      const uploader = isVideoFile ? uploadVideoToR2 : uploadFileToCloudinary;
+      const res = await uploader({
         file,
         onProgress: (pct) => {
           setUploadProgress(pct);
-          setStatusNote(`Uploading overlay ${file.name}... ${pct}%`);
+          setStatusNote(
+            `Uploading overlay ${file.name}${isVideoFile ? " to R2" : ""}... ${pct}%`
+          );
         },
       });
       addOverlayClip(

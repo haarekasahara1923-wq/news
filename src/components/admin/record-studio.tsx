@@ -16,7 +16,7 @@ import {
   SwitchCamera,
   Video,
 } from "lucide-react";
-import { uploadFileToCloudinary } from "@/lib/upload-client";
+import { uploadVideoToR2 } from "@/lib/upload-client";
 import {
   buildCloudinaryProxyUrl,
   recomputeProjectDuration,
@@ -298,7 +298,7 @@ export function RecordStudio() {
     setUploadPct(0);
     setStatusMsg("Uploading recording to Video Editor...");
     try {
-      const uploaded = await uploadFileToCloudinary({
+      const uploaded = await uploadVideoToR2({
         file: recordedFile,
         onProgress: (pct) => setUploadPct(pct),
       });

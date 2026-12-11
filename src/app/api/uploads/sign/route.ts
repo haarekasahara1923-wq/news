@@ -24,6 +24,13 @@ export async function POST(req: Request) {
 
     const { kind, submissionId, reporterUserId, bytes } = parsed.data;
 
+    if (kind === "video") {
+      return NextResponse.json(
+        { error: "Video uploads must use Cloudflare R2 (/api/upload/video-url)" },
+        { status: 400 }
+      );
+    }
+
     if (kind === "reporter_doc" && user.role !== "admin") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
