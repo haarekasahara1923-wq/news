@@ -1905,37 +1905,108 @@ export function TimelineEditorShell({
               Konva Handles: {overlayEditMode ? "ON" : "OFF"}
             </button>
             {(() => {
+              const mainTrack = project.tracks.find(
+                (t) => t.id === "track-video"
+              );
+              const isMainMuted = !!mainTrack?.muted;
+              const overlayTracks = project.tracks.filter((t) =>
+                t.id.startsWith("track-overlay")
+              );
+              const hasOverlayVideo = project.clips.some(
+                (c) =>
+                  c.trackId.startsWith("track-overlay") && c.kind === "video"
+              );
+              const isOverlayMuted =
+                overlayTracks.length > 0 &&
+                overlayTracks.every((t) => !!t.muted);
               const musicTrack = project.tracks.find(
                 (t) => t.id === "track-music"
               );
-              const isMuted = !!musicTrack?.muted;
+              const isMusicMuted = !!musicTrack?.muted;
+
               return (
-                <button
-                  type="button"
-                  onClick={() =>
-                    commitProject((prev) => ({
-                      ...prev,
-                      tracks: prev.tracks.map((t) =>
-                        t.id === "track-music"
-                          ? { ...t, muted: !t.muted }
-                          : t
-                      ),
-                    }))
-                  }
-                  className={`inline-flex items-center gap-1 rounded px-2.5 py-1 ${
-                    isMuted
-                      ? "bg-rose-900/60 text-rose-200 ring-1 ring-rose-700"
-                      : "bg-teal-900/60 text-teal-200 ring-1 ring-teal-700"
-                  }`}
-                  title="Toggle background music on/off"
-                >
-                  {isMuted ? (
-                    <VolumeX className="h-3.5 w-3.5" />
-                  ) : (
-                    <Volume2 className="h-3.5 w-3.5" />
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      commitProject((prev) => ({
+                        ...prev,
+                        tracks: prev.tracks.map((t) =>
+                          t.id === "track-video"
+                            ? { ...t, muted: !t.muted }
+                            : t
+                        ),
+                      }))
+                    }
+                    className={`inline-flex items-center gap-1 rounded px-2.5 py-1 ${
+                      isMainMuted
+                        ? "bg-rose-900/60 text-rose-200 ring-1 ring-rose-700"
+                        : "bg-emerald-900/60 text-emerald-200 ring-1 ring-emerald-700"
+                    }`}
+                    title="Toggle main video speaker on/off"
+                  >
+                    {isMainMuted ? (
+                      <VolumeX className="h-3.5 w-3.5" />
+                    ) : (
+                      <Volume2 className="h-3.5 w-3.5" />
+                    )}
+                    Main: {isMainMuted ? "OFF" : "ON"}
+                  </button>
+                  {(hasOverlayVideo || overlayTracks.length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        commitProject((prev) => ({
+                          ...prev,
+                          tracks: prev.tracks.map((t) =>
+                            t.id.startsWith("track-overlay")
+                              ? { ...t, muted: !isOverlayMuted }
+                              : t
+                          ),
+                        }))
+                      }
+                      className={`inline-flex items-center gap-1 rounded px-2.5 py-1 ${
+                        isOverlayMuted
+                          ? "bg-rose-900/60 text-rose-200 ring-1 ring-rose-700"
+                          : "bg-indigo-900/60 text-indigo-200 ring-1 ring-indigo-700"
+                      }`}
+                      title="Toggle overlay video speaker on/off"
+                    >
+                      {isOverlayMuted ? (
+                        <VolumeX className="h-3.5 w-3.5" />
+                      ) : (
+                        <Volume2 className="h-3.5 w-3.5" />
+                      )}
+                      Overlay: {isOverlayMuted ? "OFF" : "ON"}
+                    </button>
                   )}
-                  Music: {isMuted ? "OFF" : "ON"}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      commitProject((prev) => ({
+                        ...prev,
+                        tracks: prev.tracks.map((t) =>
+                          t.id === "track-music"
+                            ? { ...t, muted: !t.muted }
+                            : t
+                        ),
+                      }))
+                    }
+                    className={`inline-flex items-center gap-1 rounded px-2.5 py-1 ${
+                      isMusicMuted
+                        ? "bg-rose-900/60 text-rose-200 ring-1 ring-rose-700"
+                        : "bg-teal-900/60 text-teal-200 ring-1 ring-teal-700"
+                    }`}
+                    title="Toggle background music on/off"
+                  >
+                    {isMusicMuted ? (
+                      <VolumeX className="h-3.5 w-3.5" />
+                    ) : (
+                      <Volume2 className="h-3.5 w-3.5" />
+                    )}
+                    Music: {isMusicMuted ? "OFF" : "ON"}
+                  </button>
+                </>
               );
             })()}
             {!desktopInspectorOpen && (
