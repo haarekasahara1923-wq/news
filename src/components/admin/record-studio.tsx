@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Camera,
   Download,
+  FileText,
   Film,
   Pause,
   Play,
@@ -68,6 +69,27 @@ export function RecordStudio() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [sendingToEditor, setSendingToEditor] = useState(false);
   const [uploadPct, setUploadPct] = useState(0);
+
+  // Teleprompter state
+  const [showPrompter, setShowPrompter] = useState(true);
+  const [editingPrompter, setEditingPrompter] = useState(false);
+  const [prompterText, setPrompterText] = useState(
+    "Namaskar, aap dekh rahe hain Goonj News. Aaj ki mukhya khabar..."
+  );
+  const [prompterRunning, setPrompterRunning] = useState(false);
+  const [prompterSpeed, setPrompterSpeed] = useState(2);
+  const [prompterFont, setPrompterFont] = useState(18);
+  const prompterRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!prompterRunning || editingPrompter) return;
+    const id = setInterval(() => {
+      if (prompterRef.current) {
+        prompterRef.current.scrollTop += prompterSpeed;
+      }
+    }, 50);
+    return () => clearInterval(id);
+  }, [prompterRunning, prompterSpeed, editingPrompter]);
 
   const stopStream = useCallback(() => {
     if (timerRef.current) {
@@ -407,130 +429,277 @@ export function RecordStudio() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5 py-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/admin"
-            className="inline-flex items-center gap-1.5 rounded-lg border bg-card px-3 py-1.5 text-sm font-medium hover:bg-accent"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to Admin
-          </Link>
-          <div>
-            <h1 className="text-xl font-bold tracking-tight">
-              Record Byte &amp; Video Studio
-            </h1>
-            <p className="text-xs text-muted-foreground">
-              Real-time camera se Byte ya Video record karein, device gallery me
-              save karein, aur Video Editor me edit karein.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 rounded-lg border bg-card p-1 text-xs">
-          <button
-            type="button"
-            onClick={() => setMode("byte")}
-            className={`rounded-md px-3 py-1.5 font-semibold ${
-              mode === "byte"
-                ? "bg-rose-600 text-white"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Byte Mode
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode("video")}
-            className={`rounded-md px-3 py-1.5 font-semibold ${
-              mode === "video"
-                ? "bg-blue-600 text-white"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Full Video
-          </button>
-        </div>
-      </div>
-
-      {/* Camera / Playback Stage */}
-      <div className="overflow-hidden rounded-2xl border bg-slate-950 text-white shadow-xl">
-        <div className="relative flex aspect-video max-h-[60vh] w-full items-center justify-center bg-black">
-          {recordedUrl ? (
+    <div className="fixed inset-0 z-50 flex flex-col bg-black text-white">
+      {/* Full-Screen Camera / Playback Stage */}
+      <div className="relative flex-1 w-full overflow-hidden bg-black">
+        {recordedUrl ? (
+          <video
+            src={recordedUrl}
+            controls
+            playsInline
+            className="h-full w-full object-contain"
+          />
+        ) : (
+          <>
             <video
-              src={recordedUrl}
-              controls
+              ref={videoPreviewRef}
+              muted
               playsInline
-              className="h-full w-full object-contain"
+              autoPlay
+              className={`h-full w-full object-cover ${
+                facingMode === "user" ? "scale-x-[-1]" : ""
+              }`}
             />
-          ) : (
-            <>
-              <video
-                ref={videoPreviewRef}
-                muted
-                playsInline
-                autoPlay
-                className="h-full w-full object-cover"
-              />
-              {!cameraReady && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/90 p-6 text-center">
-                  <Camera className="h-10 w-10 text-rose-400" />
-                  <p className="max-w-md text-sm text-slate-300">
-                    {cameraError || "Starting camera preview..."}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => startCamera(facingMode)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-2 text-xs font-semibold hover:bg-slate-700"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    Retry Camera
-                  </button>
-                </div>
-              )}
-            </>
-          )}
+            {!cameraReady && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/90 p-6 text-center">
+                <Camera className="h-10 w-10 text-rose-400" />
+                <p className="max-w-md text-sm text-slate-300">
+                  {cameraError || "Starting camera preview..."}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => startCamera(facingMode)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-2 text-xs font-semibold hover:bg-slate-700"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Retry Camera
+                </button>
+              </div>
+            )}
+          </>
+        )}
 
-          {recordingState !== "idle" && (
-            <div className="absolute top-3 left-3 inline-flex items-center gap-2 rounded-full bg-rose-600/90 px-3 py-1 text-xs font-bold text-white shadow">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-white" />
-              {recordingState === "paused" ? "PAUSED" : "REC"}{" "}
-              {formatClock(elapsedSec)}
+        {/* Minimal Floating Top Bar */}
+        <div className="pointer-events-none absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-2">
+          <div className="pointer-events-auto flex items-center gap-2">
+            {recordingState !== "idle" ? (
+              <div className="inline-flex items-center gap-2 rounded-full bg-rose-600/90 px-3 py-1.5 text-xs font-bold text-white shadow backdrop-blur">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-white" />
+                {recordingState === "paused" ? "PAUSED" : "REC"}{" "}
+                {formatClock(elapsedSec)}
+              </div>
+            ) : (
+              <Link
+                href="/admin"
+                className="inline-flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5 text-xs font-medium text-white backdrop-blur hover:bg-black/80"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back
+              </Link>
+            )}
+          </div>
+
+          {!recordedUrl && recordingState === "idle" && (
+            <div className="pointer-events-auto flex items-center gap-1 rounded-full bg-black/60 p-1 text-[11px] backdrop-blur">
+              <button
+                type="button"
+                onClick={() => setMode("byte")}
+                className={`rounded-full px-2.5 py-1 font-semibold ${
+                  mode === "byte"
+                    ? "bg-rose-600 text-white"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                Byte
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("video")}
+                className={`rounded-full px-2.5 py-1 font-semibold ${
+                  mode === "video"
+                    ? "bg-blue-600 text-white"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                Full Video
+              </button>
             </div>
           )}
 
-          {!recordedUrl && cameraReady && recordingState === "idle" && (
-            <button
-              type="button"
-              onClick={() =>
-                setFacingMode((f) =>
-                  f === "environment" ? "user" : "environment"
-                )
-              }
-              className="absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-black/65 px-3 py-1.5 text-xs font-medium text-white backdrop-blur hover:bg-black/85"
-            >
-              <SwitchCamera className="h-4 w-4" />
-              {facingMode === "environment" ? "Back Cam" : "Front Cam"}
-            </button>
-          )}
+          <div className="pointer-events-auto flex items-center gap-2">
+            {!recordedUrl && cameraReady && recordingState === "idle" && (
+              <button
+                type="button"
+                onClick={() =>
+                  setFacingMode((f) =>
+                    f === "environment" ? "user" : "environment"
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5 text-xs font-medium text-white backdrop-blur hover:bg-black/80"
+              >
+                <SwitchCamera className="h-4 w-4" />
+                {facingMode === "environment" ? "Back" : "Front"}
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Controls Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 bg-slate-900 p-4">
-          {!recordedUrl ? (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                {recordingState === "idle" ? (
+        {/* Status Toast */}
+        {statusMsg && (
+          <div className="pointer-events-none absolute top-14 left-3 right-3 z-20 flex justify-center">
+            <div className="rounded-full bg-black/75 px-3.5 py-1.5 text-center text-xs font-medium text-sky-200 backdrop-blur">
+              {statusMsg}
+            </div>
+          </div>
+        )}
+
+        {/* Bottom Overlay: Prompter + Compact Controls */}
+        <div className="absolute bottom-0 left-0 right-0 z-20 bg-gradient-to-t from-black/95 via-black/70 to-transparent px-3 pt-8 pb-4 space-y-2.5">
+          {!recordedUrl && showPrompter && (
+            <div className="mx-auto max-w-2xl rounded-xl border border-white/15 bg-black/60 p-2.5 backdrop-blur-md">
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-amber-300 inline-flex items-center gap-1">
+                  <FileText className="h-3 w-3" />
+                  Prompter
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    disabled={!cameraReady}
-                    onClick={startRecording}
-                    className="inline-flex items-center gap-2 rounded-full bg-rose-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-40"
+                    onClick={() => {
+                      setEditingPrompter(false);
+                      setPrompterRunning((r) => !r);
+                    }}
+                    className="inline-flex items-center gap-1 rounded bg-white/15 px-2 py-0.5 font-medium text-white hover:bg-white/25"
                   >
-                    <Video className="h-4 w-4" />
-                    Start Recording {mode === "byte" ? "Byte" : "Video"}
+                    {prompterRunning ? (
+                      <Pause className="h-3 w-3" />
+                    ) : (
+                      <Play className="h-3 w-3" />
+                    )}
+                    {prompterRunning ? "Pause" : "Scroll"}
                   </button>
+                  <label className="inline-flex items-center gap-1 text-slate-300">
+                    Spd
+                    <input
+                      type="number"
+                      min={1}
+                      max={6}
+                      value={prompterSpeed}
+                      onChange={(e) =>
+                        setPrompterSpeed(
+                          Math.max(1, Math.min(6, Number(e.target.value) || 2))
+                        )
+                      }
+                      className="w-10 rounded bg-white/10 px-1 py-0.5 text-center text-white"
+                    />
+                  </label>
+                  <label className="inline-flex items-center gap-1 text-slate-300">
+                    Aa
+                    <input
+                      type="number"
+                      min={14}
+                      max={30}
+                      value={prompterFont}
+                      onChange={(e) =>
+                        setPrompterFont(
+                          Math.max(14, Math.min(30, Number(e.target.value) || 18))
+                        )
+                      }
+                      className="w-10 rounded bg-white/10 px-1 py-0.5 text-center text-white"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrompterRunning(false);
+                      setEditingPrompter((v) => !v);
+                    }}
+                    className="rounded bg-white/15 px-2 py-0.5 font-medium text-white hover:bg-white/25"
+                  >
+                    {editingPrompter ? "Done" : "Edit"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowPrompter(false)}
+                    className="rounded bg-white/10 px-2 py-0.5 text-slate-300 hover:bg-white/20"
+                  >
+                    Hide
+                  </button>
+                </div>
+              </div>
+
+              {editingPrompter ? (
+                <textarea
+                  rows={3}
+                  value={prompterText}
+                  onChange={(e) => setPrompterText(e.target.value)}
+                  placeholder="Yahan apni anchor script likhein ya paste karein..."
+                  className="w-full rounded-lg border border-white/20 bg-black/60 p-2 text-xs text-white placeholder:text-slate-400 focus:outline-none"
+                />
+              ) : (
+                <div
+                  ref={prompterRef}
+                  className="max-h-28 overflow-y-auto whitespace-pre-wrap leading-snug text-white/95"
+                  style={{ fontSize: prompterFont }}
+                >
+                  {prompterText || "Script khali hai — Edit par tap karke likhein."}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Controls Bar */}
+          <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-center gap-2">
+            {!recordedUrl ? (
+              <>
+                {recordingState === "idle" ? (
+                  <>
+                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white/15 px-3 py-2 text-[11px] font-medium text-white backdrop-blur hover:bg-white/25">
+                      <Camera className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>Back Cam App</span>
+                      <input
+                        type="file"
+                        accept="video/*"
+                        capture="environment"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) acceptExternalFile(f);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={!cameraReady}
+                      onClick={() => {
+                        setEditingPrompter(false);
+                        if (showPrompter && prompterText.trim()) {
+                          setPrompterRunning(true);
+                        }
+                        startRecording();
+                      }}
+                      className="inline-flex items-center gap-2 rounded-full bg-rose-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg hover:bg-rose-500 disabled:opacity-40"
+                    >
+                      <Video className="h-4 w-4" />
+                      Record {mode === "byte" ? "Byte" : "Video"}
+                    </button>
+                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white/15 px-3 py-2 text-[11px] font-medium text-white backdrop-blur hover:bg-white/25">
+                      <SwitchCamera className="h-3.5 w-3.5 text-sky-400" />
+                      <span>Selfie App</span>
+                      <input
+                        type="file"
+                        accept="video/*"
+                        capture="user"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) acceptExternalFile(f);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                    {!showPrompter && (
+                      <button
+                        type="button"
+                        onClick={() => setShowPrompter(true)}
+                        className="inline-flex items-center gap-1 rounded-full bg-white/15 px-3 py-2 text-[11px] font-medium text-amber-300 backdrop-blur hover:bg-white/25"
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        Prompter
+                      </button>
+                    )}
+                  </>
                 ) : (
                   <>
                     <button
@@ -547,100 +716,73 @@ export function RecordStudio() {
                     </button>
                     <button
                       type="button"
-                      onClick={stopRecording}
+                      onClick={() => {
+                        setPrompterRunning(false);
+                        stopRecording();
+                      }}
                       className="inline-flex items-center gap-1.5 rounded-full bg-white px-5 py-2 text-xs font-bold text-slate-950 hover:bg-slate-200"
                     >
                       <Square className="h-3.5 w-3.5 fill-current" />
                       Stop &amp; Save
                     </button>
+                    {!showPrompter && (
+                      <button
+                        type="button"
+                        onClick={() => setShowPrompter(true)}
+                        className="inline-flex items-center gap-1 rounded-full bg-white/15 px-3 py-2 text-[11px] font-medium text-amber-300 backdrop-blur"
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        Prompter
+                      </button>
+                    )}
                   </>
                 )}
-              </div>
+              </>
+            ) : (
+              <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => recordedFile && triggerDownload(recordedFile)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+                  >
+                    <Download className="h-4 w-4" />
+                    Save to Device
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => recordedFile && shareToGallery(recordedFile)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-2 text-xs font-medium text-slate-100 hover:bg-slate-700"
+                  >
+                    <Share2 className="h-4 w-4 text-sky-400" />
+                    Share / Gallery
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearRecording}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Record Another
+                  </button>
+                </div>
 
-              {/* Native Mobile Camera App Launchers (saves directly via phone OS camera) */}
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium hover:bg-slate-700">
-                  <Camera className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>Phone Back Camera</span>
-                  <input
-                    type="file"
-                    accept="video/*"
-                    capture="environment"
-                    className="sr-only"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) acceptExternalFile(f);
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium hover:bg-slate-700">
-                  <SwitchCamera className="h-3.5 w-3.5 text-sky-400" />
-                  <span>Selfie / Byte Cam</span>
-                  <input
-                    type="file"
-                    accept="video/*"
-                    capture="user"
-                    className="sr-only"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) acceptExternalFile(f);
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
-              </div>
-            </>
-          ) : (
-            <div className="flex w-full flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => recordedFile && triggerDownload(recordedFile)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+                  disabled={sendingToEditor}
+                  onClick={openInVideoEditor}
+                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
                 >
-                  <Download className="h-4 w-4" />
-                  Save to Device
-                </button>
-                <button
-                  type="button"
-                  onClick={() => recordedFile && shareToGallery(recordedFile)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-2 text-xs font-medium text-slate-100 hover:bg-slate-700"
-                >
-                  <Share2 className="h-4 w-4 text-sky-400" />
-                  Share / Gallery
-                </button>
-                <button
-                  type="button"
-                  onClick={clearRecording}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Record Another
+                  <Film className="h-4 w-4" />
+                  {sendingToEditor
+                    ? `Uploading ${uploadPct}%...`
+                    : "Edit in Video Editor"}
                 </button>
               </div>
-
-              <button
-                type="button"
-                disabled={sendingToEditor}
-                onClick={openInVideoEditor}
-                className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
-              >
-                <Film className="h-4 w-4" />
-                {sendingToEditor
-                  ? `Uploading ${uploadPct}%...`
-                  : "Edit in Video Editor"}
-              </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
-
-      {statusMsg && (
-        <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-4 py-2.5 text-xs font-medium text-sky-600 dark:text-sky-300">
-          {statusMsg}
-        </div>
-      )}
     </div>
   );
 }
