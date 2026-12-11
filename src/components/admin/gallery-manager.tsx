@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { VideoUploader } from "@/components/VideoUploader";
 import { uploadFileToCloudinary } from "@/lib/upload-client";
 
 interface GalleryRow {
@@ -29,6 +30,7 @@ export function GalleryManager() {
   const [category, setCategory] = useState("General");
   const [mediaUrl, setMediaUrl] = useState("");
   const [publicId, setPublicId] = useState("");
+  const [r2Key, setR2Key] = useState("");
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [editDrafts, setEditDrafts] = useState<Record<string, GalleryRow>>({});
@@ -54,6 +56,7 @@ export function GalleryManager() {
           category,
           mediaUrl,
           cloudinaryPublicId: publicId,
+          r2Key,
           isPublished: true,
         }),
       });
@@ -65,6 +68,7 @@ export function GalleryManager() {
       setDescription("");
       setMediaUrl("");
       setPublicId("");
+      setR2Key("");
       queryClient.invalidateQueries({ queryKey: ["admin-gallery"] });
     },
   });
@@ -138,49 +142,61 @@ export function GalleryManager() {
             </div>
             <div className="space-y-1">
               <Label>Select from Device Gallery *</Label>
-              <label className="flex h-10 items-center gap-2 cursor-pointer rounded-lg border border-dashed border-primary/50 bg-primary/5 px-3 text-xs font-medium hover:bg-primary/10">
-                <Upload className="h-4 w-4 text-primary" />
-                <span>
-                  {uploadProgress !== null
-                    ? `Uploading (${uploadProgress}%)...`
-                    : mediaUrl
-                      ? "Uploaded from Device ✓ (Tap to change)"
-                      : `Choose ${kind.toUpperCase()} from Device`}
-                </span>
-                <input
-                  type="file"
-                  accept={
-                    kind === "image"
-                      ? "image/*"
-                      : kind === "video"
-                        ? "video/*"
-                        : "application/pdf"
-                  }
-                  className="hidden"
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    setUploadError(null);
-                    setUploadProgress(0);
-                    try {
-                      const res = await uploadFileToCloudinary({
-                        file: f,
-                        onProgress: (pct) => setUploadProgress(pct),
-                      });
-                      setMediaUrl(res.playbackUrl || res.originalUrl);
-                      setPublicId(res.cloudinaryPublicId);
-                    } catch (err) {
-                      setUploadError(
-                        err instanceof Error ? err.message : "Upload failed"
-                      );
-                    } finally {
-                      setUploadProgress(null);
-                    }
+              {kind === "video" ? (
+                <VideoUploader
+                  label="Choose VIDEO from Device (R2 Direct)"
+                  onUploaded={(video) => {
+                    setMediaUrl(video.url);
+                    setPublicId("");
+                    setR2Key(video.key);
+                  }}
+                  onDeleted={() => {
+                    setMediaUrl("");
+                    setR2Key("");
                   }}
                 />
-              </label>
-              {uploadError && (
-                <p className="text-xs text-destructive">{uploadError}</p>
+              ) : (
+                <>
+                  <label className="flex h-10 items-center gap-2 cursor-pointer rounded-lg border border-dashed border-primary/50 bg-primary/5 px-3 text-xs font-medium hover:bg-primary/10">
+                    <Upload className="h-4 w-4 text-primary" />
+                    <span>
+                      {uploadProgress !== null
+                        ? `Uploading (${uploadProgress}%)...`
+                        : mediaUrl
+                          ? "Uploaded from Device ✓ (Tap to change)"
+                          : `Choose ${kind.toUpperCase()} from Device`}
+                    </span>
+                    <input
+                      type="file"
+                      accept={kind === "image" ? "image/*" : "application/pdf"}
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        setUploadError(null);
+                        setUploadProgress(0);
+                        try {
+                          const res = await uploadFileToCloudinary({
+                            file: f,
+                            onProgress: (pct) => setUploadProgress(pct),
+                          });
+                          setMediaUrl(res.playbackUrl || res.originalUrl);
+                          setPublicId(res.cloudinaryPublicId);
+                          setR2Key("");
+                        } catch (err) {
+                          setUploadError(
+                            err instanceof Error ? err.message : "Upload failed"
+                          );
+                        } finally {
+                          setUploadProgress(null);
+                        }
+                      }}
+                    />
+                  </label>
+                  {uploadError && (
+                    <p className="text-xs text-destructive">{uploadError}</p>
+                  )}
+                </>
               )}
             </div>
           </div>

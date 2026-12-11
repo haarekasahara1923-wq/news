@@ -4,6 +4,7 @@ import { asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { requireApiUser } from "@/lib/auth-guard";
 import { auditLogs, galleryItems, getDb } from "@/db";
+import { deleteR2Object, extractR2KeyFromUrl } from "@/lib/r2";
 
 const createGallerySchema = z.object({
   title: z.string().trim().min(2).max(200),
@@ -12,6 +13,7 @@ const createGallerySchema = z.object({
   mediaUrl: z.string().url(),
   thumbnailUrl: z.string().optional().default(""),
   cloudinaryPublicId: z.string().optional().default(""),
+  r2Key: z.string().optional().default(""),
   category: z.string().trim().max(80).optional().default("General"),
   isPublished: z.boolean().optional().default(true),
   sortOrder: z.number().int().optional().default(0),
@@ -134,7 +136,30 @@ export async function DELETE(req: Request) {
     }
 
     const db = getDb();
+    const [existing] = await db
+      .select({
+        id: galleryItems.id,
+        kind: galleryItems.kind,
+        r2Key: galleryItems.r2Key,
+        mediaUrl: galleryItems.mediaUrl,
+      })
+      .from(galleryItems)
+      .where(eq(galleryItems.id, id))
+      .limit(1);
+
     await db.delete(galleryItems).where(eq(galleryItems.id, id));
+
+    if (existing && existing.kind === "video") {
+      const keyToDelete =
+        existing.r2Key || extractR2KeyFromUrl(existing.mediaUrl);
+      if (keyToDelete) {
+        try {
+          await deleteR2Object(keyToDelete);
+        } catch (delErr) {
+          console.warn("Failed to delete R2 object for gallery item:", delErr);
+        }
+      }
+    }
 
     await db.insert(auditLogs).values({
       actorId: admin.id,

@@ -3,7 +3,9 @@ import { z } from "zod";
 export const mediaAttachmentSchema = z.object({
   kind: z.enum(["image", "video", "audio", "pdf"]),
   fileName: z.string().min(1).max(255),
-  cloudinaryPublicId: z.string().min(1),
+  cloudinaryPublicId: z.string().optional().default(""),
+  r2Key: z.string().optional().nullable(),
+  mimeType: z.string().optional().nullable(),
   originalUrl: z.string().url(),
   playbackUrl: z.string().url().optional().nullable(),
   width: z.number().int().positive().optional().nullable(),

@@ -79,6 +79,119 @@ function sendXhr(
 
 const CHUNK_SIZE = 20 * 1024 * 1024; // 20 MB chunks for large videos
 
+const ALLOWED_R2_VIDEO_TYPES = new Set([
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+]);
+
+function resolveR2VideoMimeType(file: File): string {
+  const type = (file.type || "").toLowerCase();
+  if (ALLOWED_R2_VIDEO_TYPES.has(type)) return type;
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".webm")) return "video/webm";
+  if (name.endsWith(".mov")) return "video/quicktime";
+  return "video/mp4";
+}
+
+export async function uploadVideoToR2(options: {
+  file: File;
+  submissionId?: string;
+  onProgress?: UploadProgressCallback;
+}): Promise<MediaAttachmentInput & { publicId: string; secureUrl: string }> {
+  const mimeType = resolveR2VideoMimeType(options.file);
+
+  const urlRes = await fetch("/api/upload/video-url", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      fileName: options.file.name,
+      fileType: mimeType,
+      fileSize: options.file.size,
+    }),
+  });
+
+  const urlData = (await urlRes.json()) as {
+    uploadUrl?: string;
+    key?: string;
+    publicUrl?: string;
+    error?: string;
+  };
+
+  if (!urlRes.ok || !urlData.uploadUrl || !urlData.key) {
+    throw new Error(urlData.error ?? "Failed to get video upload URL");
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", urlData.uploadUrl!);
+    xhr.setRequestHeader("Content-Type", mimeType);
+
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) {
+        options.onProgress?.(Math.min(99, Math.round((e.loaded / e.total) * 100)));
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve();
+      } else {
+        reject(new Error(`R2 upload failed (${xhr.status})`));
+      }
+    };
+
+    xhr.onerror = () => reject(new Error("Network error during R2 video upload"));
+    xhr.send(options.file);
+  });
+
+  const completeRes = await fetch("/api/upload/video-complete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      key: urlData.key,
+      fileName: options.file.name,
+      mimeType,
+      fileSize: options.file.size,
+      submissionId: options.submissionId ?? null,
+    }),
+  });
+
+  const completeData = (await completeRes.json()) as {
+    video?: {
+      id: string;
+      url: string;
+      key: string;
+      size: number;
+      mimeType: string;
+      fileName: string;
+    };
+    error?: string;
+  };
+
+  if (!completeRes.ok || !completeData.video) {
+    throw new Error(completeData.error ?? "Failed to finalize video upload");
+  }
+
+  options.onProgress?.(100);
+
+  return {
+    kind: "video",
+    fileName: options.file.name,
+    cloudinaryPublicId: "",
+    r2Key: completeData.video.key,
+    mimeType: completeData.video.mimeType,
+    originalUrl: completeData.video.url,
+    playbackUrl: completeData.video.url,
+    width: null,
+    height: null,
+    durationSec: null,
+    bytes: completeData.video.size,
+    publicId: completeData.video.key,
+    secureUrl: completeData.video.url,
+  };
+}
+
 export async function uploadFileToCloudinary(options: {
   file: File;
   kindOverride?: "reporter_doc";
@@ -89,6 +202,15 @@ export async function uploadFileToCloudinary(options: {
   const detected = options.kindOverride ?? detectMediaKind(options.file);
   if (!detected) {
     throw new Error(`Unsupported file type: ${options.file.name}`);
+  }
+
+  // Route video uploads directly to Cloudflare R2 (images/audio/pdf stay on Cloudinary)
+  if (detected === "video") {
+    return uploadVideoToR2({
+      file: options.file,
+      submissionId: options.submissionId,
+      onProgress: options.onProgress,
+    });
   }
 
   const signRes = await fetch("/api/uploads/sign", {
@@ -164,11 +286,7 @@ export async function uploadFileToCloudinary(options: {
     ? (cldResp.eager as Array<{ secure_url?: string }>)
     : [];
 
-  const playbackUrl =
-    eagerList[0]?.secure_url ??
-    (detected === "video" && typeof cldResp.secure_url === "string"
-      ? cldResp.secure_url.replace("/upload/", "/upload/vc_h264,ac_aac,f_mp4/")
-      : null);
+  const playbackUrl = eagerList[0]?.secure_url ?? null;
 
   const publicId = String(cldResp.public_id ?? "");
   const secureUrl = String(cldResp.secure_url ?? "");

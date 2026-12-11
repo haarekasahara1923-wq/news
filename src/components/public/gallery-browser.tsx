@@ -69,6 +69,7 @@ export function GalleryBrowser({ items }: { items: PublicGalleryItem[] }) {
                     src={item.mediaUrl}
                     controls
                     preload="metadata"
+                    playsInline
                     className="h-full w-full object-cover"
                   />
                 ) : (

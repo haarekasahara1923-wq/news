@@ -30,6 +30,7 @@ export const galleryItems = pgTable("gallery_items", {
   mediaUrl: text("media_url").notNull(),
   thumbnailUrl: text("thumbnail_url").default(""),
   cloudinaryPublicId: text("cloudinary_public_id").default(""),
+  r2Key: text("r2_key").default(""),
   category: varchar("category", { length: 80 }).default("General"),
   isPublished: boolean("is_published").notNull().default(true),
   sortOrder: integer("sort_order").notNull().default(0),

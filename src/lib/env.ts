@@ -23,8 +23,15 @@ const serverEnvSchema = z.object({
 
   MAX_IMAGE_MB: z.coerce.number().positive().default(10),
   MAX_VIDEO_MB: z.coerce.number().positive().default(2048),
+  MAX_VIDEO_SIZE_MB: z.coerce.number().positive().default(500),
   MAX_AUDIO_MB: z.coerce.number().positive().default(50),
   MAX_PDF_MB: z.coerce.number().positive().default(10),
+
+  R2_ACCOUNT_ID: z.string().optional().default(""),
+  R2_ACCESS_KEY_ID: z.string().optional().default(""),
+  R2_SECRET_ACCESS_KEY: z.string().optional().default(""),
+  R2_BUCKET_NAME: z.string().optional().default(""),
+  R2_PUBLIC_URL: z.string().optional().default(""),
 
   UPSTASH_REDIS_REST_URL: z.string().optional().default(""),
   UPSTASH_REDIS_REST_TOKEN: z.string().optional().default(""),

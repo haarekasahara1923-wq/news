@@ -293,36 +293,54 @@ export function NewsDesk() {
                 )}
 
                 {sub.media?.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {sub.media.map((m) => (
-                      <div
-                        key={m.id}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 text-xs"
-                      >
-                        <a
-                          href={m.playbackUrl || m.originalUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 hover:underline"
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap gap-2">
+                      {sub.media.map((m) => (
+                        <div
+                          key={m.id}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 text-xs"
                         >
-                          <ExternalLink className="h-3 w-3 text-primary" />
-                          {m.kind.toUpperCase()}: {m.fileName}
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void downloadToDevice(
-                              m.playbackUrl || m.originalUrl,
-                              m.fileName
-                            )
-                          }
-                          title="Download to Device"
-                          className="ml-1 text-primary hover:text-accent cursor-pointer"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                        </button>
+                          <a
+                            href={m.playbackUrl || m.originalUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 hover:underline"
+                          >
+                            <ExternalLink className="h-3 w-3 text-primary" />
+                            {m.kind.toUpperCase()}: {m.fileName}
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void downloadToDevice(
+                                m.playbackUrl || m.originalUrl,
+                                m.fileName
+                              )
+                            }
+                            title="Download to Device"
+                            className="ml-1 text-primary hover:text-accent cursor-pointer"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    {sub.media.some((m) => m.kind === "video") && (
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {sub.media
+                          .filter((m) => m.kind === "video")
+                          .map((m) => (
+                            <video
+                              key={`preview-${m.id}`}
+                              src={m.playbackUrl || m.originalUrl}
+                              controls
+                              preload="metadata"
+                              playsInline
+                              className="w-full max-h-48 rounded-md bg-black"
+                            />
+                          ))}
                       </div>
-                    ))}
+                    )}
                   </div>
                 )}
 

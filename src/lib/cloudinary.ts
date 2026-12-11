@@ -104,18 +104,32 @@ export function getPrivateDocSignedUrl(publicId: string): string {
 }
 
 /**
- * SSRF-safe media URL validator: only allows URLs from our configured Cloudinary cloud.
+ * SSRF-safe media URL validator: allows URLs from our configured Cloudinary cloud or Cloudflare R2 public URL.
  */
 export function isAllowedMediaUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== "https:") return false;
+
     const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
-    if (!cloudName) return false;
-    return (
+    if (
+      cloudName &&
       parsed.hostname === "res.cloudinary.com" &&
       parsed.pathname.startsWith(`/${cloudName}/`)
-    );
+    ) {
+      return true;
+    }
+
+    const r2PublicUrl = (process.env.R2_PUBLIC_URL ?? "").trim().replace(/\/+$/, "");
+    if (r2PublicUrl) {
+      const r2Parsed = new URL(r2PublicUrl);
+      const prefix = r2Parsed.pathname === "/" ? "/" : `${r2Parsed.pathname}/`;
+      if (parsed.origin === r2Parsed.origin && parsed.pathname.startsWith(prefix)) {
+        return true;
+      }
+    }
+
+    return false;
   } catch {
     return false;
   }

@@ -72,6 +72,8 @@ export function QuickAddForm({ isShared }: { isShared: boolean }) {
               kind: res.kind,
               fileName: res.fileName,
               cloudinaryPublicId: res.cloudinaryPublicId,
+              r2Key: res.r2Key ?? null,
+              mimeType: res.mimeType ?? null,
               originalUrl: res.originalUrl,
               playbackUrl: res.playbackUrl,
               width: res.width,
