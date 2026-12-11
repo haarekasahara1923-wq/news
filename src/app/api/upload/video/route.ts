@@ -5,8 +5,6 @@ import { requireApiUser } from "@/lib/auth-guard";
 import { getDb, mediaAssets } from "@/db";
 import { deleteR2Object, extractR2KeyFromUrl } from "@/lib/r2";
 
-export const runtime = "nodejs";
-
 const deleteVideoSchema = z.object({
   id: z.string().uuid().optional(),
   key: z.string().trim().min(1).optional(),

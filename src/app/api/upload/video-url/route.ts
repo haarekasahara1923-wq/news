@@ -11,8 +11,6 @@ import {
   sanitizeVideoFileName,
 } from "@/lib/r2";
 
-export const runtime = "nodejs";
-
 const videoUrlSchema = z.object({
   fileName: z.string().trim().min(1, "fileName is required").max(255),
   fileType: z.enum(ALLOWED_VIDEO_MIME_TYPES),

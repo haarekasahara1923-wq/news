@@ -11,8 +11,6 @@ import {
   getR2Config,
 } from "@/lib/r2";
 
-export const runtime = "nodejs";
-
 const videoCompleteSchema = z.object({
   key: z.string().trim().min(1, "key is required"),
   fileName: z.string().trim().min(1).max(255),
