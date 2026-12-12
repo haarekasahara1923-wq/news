@@ -173,3 +173,90 @@ export function duplicateClip(
     clips: [...project.clips, copy],
   });
 }
+
+export function cutRangeFromClip(
+  project: GoonjVideoProject,
+  clipId: string,
+  rawStartSec: number,
+  rawEndSec: number
+): GoonjVideoProject {
+  const target = project.clips.find((c) => c.id === clipId);
+  if (!target || target.locked) return project;
+
+  const targetEnd = target.startSec + target.durationSec;
+  const cutStart = Math.max(target.startSec, Math.min(rawStartSec, rawEndSec));
+  const cutEnd = Math.min(targetEnd, Math.max(rawStartSec, rawEndSec));
+  const cutDur = Number((cutEnd - cutStart).toFixed(2));
+
+  if (cutDur < 0.15) return project;
+  // Don't delete the entire clip if less than 0.2s would remain
+  if (target.durationSec - cutDur < 0.2) return project;
+
+  const atStart = cutStart <= target.startSec + 0.12;
+  const atEnd = cutEnd >= targetEnd - 0.12;
+  const rippleShift = target.trackId === "track-video" ? cutDur : 0;
+
+  let nextClips: TimelineClip[];
+
+  if (atStart) {
+    const trimmedDur = Number((target.durationSec - cutDur).toFixed(2));
+    nextClips = project.clips.map((c) => {
+      if (c.id === clipId) {
+        return {
+          ...c,
+          durationSec: trimmedDur,
+          trimInSec: Number((c.trimInSec + cutDur * c.speed).toFixed(2)),
+        };
+      }
+      if (rippleShift > 0 && c.trackId === target.trackId && c.startSec > target.startSec) {
+        return {
+          ...c,
+          startSec: Number(Math.max(0, c.startSec - rippleShift).toFixed(2)),
+        };
+      }
+      return c;
+    });
+  } else if (atEnd) {
+    const trimmedDur = Number((cutStart - target.startSec).toFixed(2));
+    nextClips = project.clips.map((c) => {
+      if (c.id === clipId) {
+        return { ...c, durationSec: trimmedDur };
+      }
+      if (rippleShift > 0 && c.trackId === target.trackId && c.startSec > target.startSec) {
+        return {
+          ...c,
+          startSec: Number(Math.max(0, c.startSec - rippleShift).toFixed(2)),
+        };
+      }
+      return c;
+    });
+  } else {
+    const leftDur = Number((cutStart - target.startSec).toFixed(2));
+    const rightDur = Number((targetEnd - cutEnd).toFixed(2));
+    const leftClip: TimelineClip = { ...target, durationSec: leftDur };
+    const rightClip: TimelineClip = {
+      ...target,
+      id: `${target.id}-cut-${Date.now().toString(36)}`,
+      name: `${target.name} (2)`,
+      startSec: Number(cutStart.toFixed(2)),
+      durationSec: rightDur,
+      trimInSec: Number(
+        (target.trimInSec + (cutEnd - target.startSec) * target.speed).toFixed(2)
+      ),
+    };
+    nextClips = project.clips.flatMap((c) => {
+      if (c.id === clipId) return [leftClip, rightClip];
+      if (rippleShift > 0 && c.trackId === target.trackId && c.startSec > target.startSec) {
+        return [
+          {
+            ...c,
+            startSec: Number(Math.max(0, c.startSec - rippleShift).toFixed(2)),
+          },
+        ];
+      }
+      return [c];
+    });
+  }
+
+  return recomputeProjectDuration({ ...project, clips: nextClips });
+}

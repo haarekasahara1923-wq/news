@@ -105,6 +105,7 @@ import {
 } from "@/lib/video-timeline/types";
 import {
   buildCloudinaryProxyUrl,
+  cutRangeFromClip,
   deleteClip,
   duplicateClip,
   recomputeProjectDuration,
@@ -170,6 +171,10 @@ export function TimelineEditorShell({
   const router = useRouter();
   const [videoProjectId, setVideoProjectId] = useState<string | null>(null);
   const [project, setProject] = useState<GoonjVideoProject | null>(null);
+  const playerInputProps = useMemo(
+    () => (project ? { project, useProxyMedia: true } : null),
+    [project]
+  );
   const [history, setHistory] = useState<GoonjVideoProject[]>([]);
   const [historyIdx, setHistoryIdx] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -217,9 +222,21 @@ export function TimelineEditorShell({
     y: number;
     clipId: string;
   } | null>(null);
+  const [holdTrimRange, setHoldTrimRange] = useState<{
+    clipId: string;
+    startSec: number;
+    endSec: number;
+  } | null>(null);
 
   const playerRef = useRef<PlayerRef | null>(null);
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const holdTrimRef = useRef<{
+    clipId: string;
+    startSec: number;
+    endSec: number;
+  } | null>(null);
+  const holdTrimTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const currentSecRef = useRef(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const micChunksRef = useRef<Blob[]>([]);
   const pinchDistRef = useRef<number | null>(null);
@@ -319,7 +336,9 @@ export function TimelineEditorShell({
       const p = playerRef.current;
       if (!p) return;
       const frame = p.getCurrentFrame();
-      setCurrentSec(Number((frame / 30).toFixed(2)));
+      const sec = Number((frame / 30).toFixed(2));
+      currentSecRef.current = sec;
+      setCurrentSec(sec);
       setIsPlaying(p.isPlaying());
     }, 100);
     return () => clearInterval(timer);
@@ -393,9 +412,85 @@ export function TimelineEditorShell({
 
   const seekToSec = useCallback((sec: number) => {
     const clamped = Math.max(0, sec);
+    currentSecRef.current = clamped;
     setCurrentSec(clamped);
     playerRef.current?.seekTo(Math.round(clamped * 30));
   }, []);
+
+  const startHoldTrim = useCallback(() => {
+    if (holdTrimRef.current) return;
+    const cur = projectRef.current;
+    if (!cur) return;
+    const nowSec = currentSecRef.current;
+
+    const chosen =
+      (selectedClipId &&
+        cur.clips.find(
+          (c) =>
+            c.id === selectedClipId &&
+            !c.locked &&
+            nowSec >= c.startSec &&
+            nowSec < c.startSec + c.durationSec - 0.15
+        )) ||
+      cur.clips.find(
+        (c) =>
+          !c.locked &&
+          (c.kind === "video" || c.trackId === "track-video") &&
+          nowSec >= c.startSec &&
+          nowSec < c.startSec + c.durationSec - 0.15
+      );
+
+    if (!chosen) {
+      setStatusNote("Hold X to Cut: playhead kisi active clip ke andar rakhein.");
+      return;
+    }
+
+    const clipEnd = chosen.startSec + chosen.durationSec;
+    const initial = { clipId: chosen.id, startSec: nowSec, endSec: nowSec };
+    holdTrimRef.current = initial;
+    setHoldTrimRange(initial);
+    setSelectedClipId(chosen.id);
+    setStatusNote(`Trimming from ${nowSec.toFixed(1)}s — release key to cut!`);
+
+    holdTrimTimerRef.current = setInterval(() => {
+      const prevRange = holdTrimRef.current;
+      if (!prevRange) return;
+      const nextEnd = Math.min(
+        clipEnd - 0.2,
+        Number((prevRange.endSec + 0.08).toFixed(2))
+      );
+      if (nextEnd <= prevRange.endSec) return;
+      const updated = { ...prevRange, endSec: nextEnd };
+      holdTrimRef.current = updated;
+      setHoldTrimRange(updated);
+      seekToSec(nextEnd);
+    }, 50);
+  }, [selectedClipId, seekToSec]);
+
+  const finishHoldTrim = useCallback(() => {
+    if (holdTrimTimerRef.current) {
+      clearInterval(holdTrimTimerRef.current);
+      holdTrimTimerRef.current = null;
+    }
+    const range = holdTrimRef.current;
+    holdTrimRef.current = null;
+    setHoldTrimRange(null);
+    if (!range) return;
+
+    const cutDur = Number((range.endSec - range.startSec).toFixed(2));
+    if (cutDur < 0.15) {
+      setStatusNote("Hold X thodi der dabaye rakhein cut karne ke liye.");
+      return;
+    }
+
+    commitProject((prev) =>
+      cutRangeFromClip(prev, range.clipId, range.startSec, range.endSec)
+    );
+    seekToSec(range.startSec);
+    setStatusNote(
+      `Cut ${range.startSec.toFixed(1)}s → ${range.endSec.toFixed(1)}s (${cutDur.toFixed(1)}s removed)`
+    );
+  }, [commitProject, seekToSec]);
 
   const togglePlay = useCallback(() => {
     const p = playerRef.current;
@@ -833,6 +928,11 @@ export function TimelineEditorShell({
       } else if (match(e, "split") && selectedClipId) {
         e.preventDefault();
         commitProject((prev) => splitClipAtTime(prev, selectedClipId, currentSec));
+      } else if (match(e, "holdTrim")) {
+        e.preventDefault();
+        if (!e.repeat) {
+          startHoldTrim();
+        }
       } else if (match(e, "undo")) {
         e.preventDefault();
         undo();
@@ -857,8 +957,23 @@ export function TimelineEditorShell({
         setSelectedClipId(null);
       }
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (match(e, "holdTrim") && holdTrimRef.current) {
+        e.preventDefault();
+        finishHoldTrim();
+      }
+    };
+    const onWindowBlur = () => {
+      if (holdTrimRef.current) finishHoldTrim();
+    };
     window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("blur", onWindowBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("blur", onWindowBlur);
+    };
   }, [
     shortcuts,
     togglePlay,
@@ -870,6 +985,8 @@ export function TimelineEditorShell({
     undo,
     redo,
     saveToServer,
+    startHoldTrim,
+    finishHoldTrim,
   ]);
 
   const handleUploadMedia = async (file: File) => {
@@ -1840,7 +1957,7 @@ export function TimelineEditorShell({
                 <Player
                   ref={playerRef}
                   component={EditorComposition}
-                  inputProps={{ project, useProxyMedia: true }}
+                  inputProps={playerInputProps!}
                   durationInFrames={Math.max(
                     30,
                     Math.round(project.meta.durationSec * 30)
@@ -2009,6 +2126,24 @@ export function TimelineEditorShell({
                 </>
               );
             })()}
+            <button
+              type="button"
+              onPointerDown={startHoldTrim}
+              onPointerUp={finishHoldTrim}
+              onPointerLeave={finishHoldTrim}
+              onPointerCancel={finishHoldTrim}
+              className={`inline-flex select-none items-center gap-1 rounded px-2.5 py-1 font-medium touch-none ${
+                holdTrimRange
+                  ? "bg-rose-600 text-white ring-2 ring-rose-300"
+                  : "bg-slate-800 text-amber-300 hover:bg-slate-700"
+              }`}
+              title="Hold X key (or hold this button) to advance & cut video range"
+            >
+              <Scissors className="h-3.5 w-3.5" />
+              {holdTrimRange
+                ? `Cutting ${(holdTrimRange.endSec - holdTrimRange.startSec).toFixed(1)}s...`
+                : "Hold X to Cut"}
+            </button>
             {!desktopInspectorOpen && (
               <button
                 type="button"
@@ -2351,6 +2486,20 @@ export function TimelineEditorShell({
               ))}
             </div>
           </div>
+
+          {/* Hold-to-Cut Range Highlight */}
+          {holdTrimRange && holdTrimRange.endSec > holdTrimRange.startSec && (
+            <div
+              style={{
+                left: 144 + holdTrimRange.startSec * pxPerSec,
+                width: Math.max(
+                  4,
+                  (holdTrimRange.endSec - holdTrimRange.startSec) * pxPerSec
+                ),
+              }}
+              className="pointer-events-none absolute top-0 bottom-0 z-20 border-x-2 border-amber-400 bg-rose-500/35"
+            />
+          )}
 
           {/* Playhead Line */}
           <div

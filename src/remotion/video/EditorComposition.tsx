@@ -391,6 +391,8 @@ const ClipVisualInner: React.FC<{
             startFrom={Math.round(clip.trimInSec * fps)}
             playbackRate={clip.freeze ? 0.0001 : clip.speed}
             volume={trackMuted || clip.freeze ? 0 : clip.volume}
+            muted={trackMuted || clip.freeze || clip.volume === 0}
+            pauseWhenBuffering={false}
             style={{
               position: "relative",
               width: "100%",

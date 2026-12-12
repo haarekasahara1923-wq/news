@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type Konva from "konva";
 import { Layer, Rect, Stage, Transformer } from "react-konva";
 import type { TimelineClip } from "@/lib/video-timeline/types";
@@ -19,6 +19,25 @@ interface KonvaPlayerOverlayProps {
   ) => void;
 }
 
+interface PinchState {
+  clipId: string;
+  initDist: number;
+  initWidth: number;
+  initHeight: number;
+  initX: number;
+  initY: number;
+  lastWidth: number;
+  lastHeight: number;
+  lastX: number;
+  lastY: number;
+}
+
+function getTouchDistance(t1: Touch, t2: Touch): number {
+  const dx = t1.clientX - t2.clientX;
+  const dy = t1.clientY - t2.clientY;
+  return Math.hypot(dx, dy);
+}
+
 export default function KonvaPlayerOverlay({
   width,
   height,
@@ -31,9 +50,18 @@ export default function KonvaPlayerOverlay({
 }: KonvaPlayerOverlayProps) {
   const stageRef = useRef<Konva.Stage | null>(null);
   const trRef = useRef<Konva.Transformer | null>(null);
+  const pinchRef = useRef<PinchState | null>(null);
+  const [isPinching, setIsPinching] = useState(false);
 
   const scaleX = displayWidth / width;
   const scaleY = displayHeight / height;
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (stage) {
+      stage.container().style.touchAction = "none";
+    }
+  }, []);
 
   useEffect(() => {
     const tr = trRef.current;
@@ -53,10 +81,84 @@ export default function KonvaPlayerOverlay({
     }
   }, [selectedClipId, clips]);
 
+  const handleStageTouchStart = (e: Konva.KonvaEventObject<TouchEvent>) => {
+    const touches = e.evt.touches;
+    if (touches.length === 2 && selectedClipId) {
+      const clip = clips.find((c) => c.id === selectedClipId);
+      if (!clip || clip.locked) return;
+      e.evt.preventDefault();
+      const dist = getTouchDistance(touches[0], touches[1]);
+      if (dist > 5) {
+        setIsPinching(true);
+        pinchRef.current = {
+          clipId: clip.id,
+          initDist: dist,
+          initWidth: clip.transform.width,
+          initHeight: clip.transform.height,
+          initX: clip.transform.x,
+          initY: clip.transform.y,
+          lastWidth: clip.transform.width,
+          lastHeight: clip.transform.height,
+          lastX: clip.transform.x,
+          lastY: clip.transform.y,
+        };
+      }
+      return;
+    }
+
+    if (e.target === e.target.getStage()) {
+      onSelectClip(null);
+    }
+  };
+
+  const handleStageTouchMove = (e: Konva.KonvaEventObject<TouchEvent>) => {
+    const pinch = pinchRef.current;
+    const touches = e.evt.touches;
+    if (!pinch || touches.length !== 2) return;
+
+    e.evt.preventDefault();
+    const dist = getTouchDistance(touches[0], touches[1]);
+    const ratio = dist / pinch.initDist;
+    const newWidth = Math.max(40, Math.round(pinch.initWidth * ratio));
+    const newHeight = Math.max(24, Math.round(pinch.initHeight * ratio));
+    const dx = Math.round((newWidth - pinch.initWidth) / 2);
+    const dy = Math.round((newHeight - pinch.initHeight) / 2);
+    const newX = pinch.initX - dx;
+    const newY = pinch.initY - dy;
+
+    pinch.lastWidth = newWidth;
+    pinch.lastHeight = newHeight;
+    pinch.lastX = newX;
+    pinch.lastY = newY;
+
+    const node = stageRef.current?.findOne(`#ov-${pinch.clipId}`);
+    if (node) {
+      node.x(newX);
+      node.y(newY);
+      node.width(newWidth);
+      node.height(newHeight);
+      trRef.current?.forceUpdate();
+      node.getLayer()?.batchDraw();
+    }
+  };
+
+  const handleStageTouchEnd = () => {
+    const pinch = pinchRef.current;
+    if (!pinch) return;
+    pinchRef.current = null;
+    setIsPinching(false);
+    onUpdateClipTransform(pinch.clipId, {
+      x: pinch.lastX,
+      y: pinch.lastY,
+      width: pinch.lastWidth,
+      height: pinch.lastHeight,
+    });
+  };
+
   return (
     <div
-      className="pointer-events-auto absolute inset-0 z-10"
-      style={{ width: displayWidth, height: displayHeight }}
+      className="pointer-events-auto absolute inset-0 z-10 touch-none"
+      style={{ width: displayWidth, height: displayHeight, touchAction: "none" }}
     >
       <Stage
         ref={stageRef}
@@ -69,6 +171,9 @@ export default function KonvaPlayerOverlay({
             onSelectClip(null);
           }
         }}
+        onTouchStart={handleStageTouchStart}
+        onTouchMove={handleStageTouchMove}
+        onTouchEnd={handleStageTouchEnd}
       >
         <Layer>
           {clips.map((clip) => {
@@ -91,7 +196,7 @@ export default function KonvaPlayerOverlay({
                 rotation={clip.transform.rotation}
                 // Base media is only draggable once selected so a stray drag
                 // never moves the full-frame video by accident.
-                draggable={!clip.locked && (isSel || !isBase)}
+                draggable={!isPinching && !clip.locked && (isSel || !isBase)}
                 stroke={
                   isSel
                     ? "#38BDF8"
@@ -102,6 +207,7 @@ export default function KonvaPlayerOverlay({
                 strokeWidth={isSel ? 3 : 1}
                 dash={isSel || isBase ? undefined : [6, 4]}
                 fill={isBase ? "rgba(0,0,0,0)" : "rgba(56, 189, 248, 0.04)"}
+                hitStrokeWidth={20}
                 onMouseEnter={() =>
                   setCursor(isSel || !isBase ? "move" : "pointer")
                 }
@@ -136,6 +242,11 @@ export default function KonvaPlayerOverlay({
           <Transformer
             ref={trRef}
             rotateEnabled
+            anchorSize={18}
+            anchorCornerRadius={9}
+            padding={6}
+            borderStroke="#38BDF8"
+            borderStrokeWidth={2}
             boundBoxFunc={(oldBox, newBox) => {
               if (newBox.width < 24 || newBox.height < 18) return oldBox;
               return newBox;

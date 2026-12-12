@@ -1,6 +1,7 @@
 export type ShortcutActionId =
   | "playPause"
   | "split"
+  | "holdTrim"
   | "addText"
   | "addSubtitle"
   | "addBadge"
@@ -21,6 +22,7 @@ export interface ShortcutBinding {
 export const DEFAULT_VIDEO_SHORTCUTS: ShortcutBinding[] = [
   { id: "playPause", label: "Play / Pause", combo: "Space" },
   { id: "split", label: "Split Clip at Playhead", combo: "s" },
+  { id: "holdTrim", label: "Hold to Trim / Cut Range", combo: "x" },
   { id: "addText", label: "Add Text Layer", combo: "t" },
   { id: "addSubtitle", label: "Add Subtitle", combo: "c" },
   { id: "addBadge", label: "Add Breaking Badge", combo: "b" },
