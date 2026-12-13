@@ -7,8 +7,6 @@ const nextConfig: NextConfig = {
     "remotion",
     "@remotion/bundler",
     "@remotion/renderer",
-    "@remotion/vercel",
-    "@vercel/sandbox",
   ],
   turbopack: {
     rules: {

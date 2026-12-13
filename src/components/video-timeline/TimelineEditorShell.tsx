@@ -1474,10 +1474,25 @@ export function TimelineEditorShell({
       setRenderStatus(`Rendering MP4 (${jobId.slice(0, 8)}…) 10%`);
 
       // Poll job status until done or failed
+      let consecutivePollErrors = 0;
       for (let attempt = 0; attempt < 120; attempt++) {
         await new Promise((r) => setTimeout(r, 2500));
         const pollRes = await fetch(`/api/render/${jobId}`);
-        if (!pollRes.ok) continue;
+        if (!pollRes.ok) {
+          consecutivePollErrors += 1;
+          if (consecutivePollErrors >= 3) {
+            const errBody = (await pollRes.json().catch(() => ({}))) as {
+              error?: string;
+            };
+            setRenderStatus(
+              errBody.error || `Render status check failed (${pollRes.status})`
+            );
+            setRendering(false);
+            return;
+          }
+          continue;
+        }
+        consecutivePollErrors = 0;
         const pollData = (await pollRes.json()) as {
           job?: { status?: string; progress?: number; errorMessage?: string | null };
           export?: { downloadUrl?: string | null; cloudinaryUrl?: string | null } | null;
