@@ -351,6 +351,26 @@ interface SandboxProgress {
   message?: string;
 }
 
+async function collectLogTail(
+  command: { logs: (opts?: { signal?: AbortSignal }) => AsyncIterable<{ data: string }> },
+  maxMs = 2500
+): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), maxMs);
+  let text = "";
+  try {
+    for await (const log of command.logs({ signal: controller.signal })) {
+      text += log.data;
+      if (text.length > 20000) text = text.slice(-8000);
+    }
+  } catch {
+    // aborted by timeout or stream closed — use whatever we collected
+  } finally {
+    clearTimeout(timer);
+  }
+  return text.trim().split("\n").slice(-12).join("\n").slice(-1500);
+}
+
 async function getCompatRenderProgress(
   sandboxName: string,
   cmdId: string
@@ -435,6 +455,39 @@ export async function pollAndUpdateRenderJob(jobId: string) {
   }
 
   const progress = await getCompatRenderProgress(job.sandboxId, job.renderId);
+
+  // Stall watchdog: browser/composition stages should finish within 4 minutes.
+  // If not, fail the job with the sandbox log tail so the real cause is visible.
+  const PRE_RENDER_STAGES = ["starting", "opening-browser", "selecting-composition"];
+  const startedMs = (job.startedAt ?? job.createdAt).getTime();
+  if (
+    PRE_RENDER_STAGES.includes(progress.stage) &&
+    Date.now() - startedMs > 4 * 60 * 1000
+  ) {
+    let logTail = "";
+    try {
+      const sb = await Sandbox.get({ name: job.sandboxId });
+      const cmd = await sb.getCommand(job.renderId);
+      logTail = await collectLogTail(cmd);
+    } catch (err) {
+      logTail = `(could not read sandbox logs: ${err instanceof Error ? err.message : String(err)})`;
+    }
+    await db
+      .update(renderJobs)
+      .set({
+        status: "failed",
+        errorMessage: `Render stalled at stage "${progress.stage}" for over 4 minutes. Sandbox log: ${logTail || "(empty)"}`,
+        finishedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(renderJobs.id, job.id));
+    const [stalled] = await db
+      .select()
+      .from(renderJobs)
+      .where(eq(renderJobs.id, job.id))
+      .limit(1);
+    return stalled ?? job;
+  }
 
   if (progress.stage === "done" && progress.url) {
     await transferBlobToCloudinaryAndCleanup({

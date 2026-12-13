@@ -1516,7 +1516,9 @@ export function TimelineEditorShell({
           setRendering(false);
           return;
         }
-        setRenderStatus(`Rendering MP4... ${pct}%`);
+        setRenderStatus(
+          `Rendering MP4... ${pct}% (${Math.round(((attempt + 1) * 2.5) / 60 * 10) / 10} min)`
+        );
       }
       setRenderStatus("Render still processing — check Archive shortly");
     } catch (err) {
