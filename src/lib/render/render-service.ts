@@ -24,6 +24,11 @@ async function getRemotionBundleDir(): Promise<string> {
   if (cachedBundleDir && fs.existsSync(/*turbopackIgnore: true*/ cachedBundleDir)) {
     return cachedBundleDir;
   }
+  const prebuiltDir = path.join(process.cwd(), ".remotion-bundle");
+  if (fs.existsSync(/*turbopackIgnore: true*/ path.join(prebuiltDir, "index.html"))) {
+    cachedBundleDir = prebuiltDir;
+    return prebuiltDir;
+  }
   const { bundle } = await import("@remotion/bundler");
   const outDir = path.join(os.tmpdir(), "goonj-remotion-bundle");
   const entryPoint = path.join(process.cwd(), "src", "remotion", "index.ts");
