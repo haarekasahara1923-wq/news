@@ -463,10 +463,11 @@ export async function pollAndUpdateRenderJob(jobId: string) {
       })
       .where(eq(renderJobs.id, job.id));
   } else {
-    const pct = Math.max(
-      30,
-      Math.min(90, Math.round((progress.overallProgress ?? 0) * 90))
-    );
+    const rawOverall = Math.max(0, Math.min(1, progress.overallProgress ?? 0));
+    const pct =
+      progress.stage === "uploading"
+        ? 91
+        : Math.min(90, 30 + Math.round(rawOverall * 60));
     await db
       .update(renderJobs)
       .set({

@@ -50,7 +50,7 @@ if command -v dnf >/dev/null 2>&1; then
   sudo dnf install -y nss atk at-spi2-atk cups-libs libdrm libXcomposite libXdamage libXrandr mesa-libgbm alsa-lib pango gtk3 patchelf zstd binutils
 elif command -v apt-get >/dev/null 2>&1; then
   sudo apt-get update -qq
-  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxcomposite1 libxdamage1 libxrandr2 libgbm1 libpango-1.0-0 libgtk-3-0 patchelf zstd binutils
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libdbus-1-3 libxcomposite1 libxdamage1 libxrandr2 libxshmfence1 libxkbcommon0 libxfixes3 libxcb1 libx11-xcb1 libexpat1 libgbm1 libpango-1.0-0 libgtk-3-0 fonts-noto-core ca-certificates patchelf zstd binutils
   (sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libasound2t64 || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libasound2 || true)
 else
   echo "Neither dnf nor apt-get found" >&2

@@ -1473,9 +1473,9 @@ export function TimelineEditorShell({
       const jobId = data.job.id;
       setRenderStatus(`Rendering MP4 (${jobId.slice(0, 8)}…) 10%`);
 
-      // Poll job status until done or failed
+      // Poll job status until done or failed (up to 10 minutes)
       let consecutivePollErrors = 0;
-      for (let attempt = 0; attempt < 120; attempt++) {
+      for (let attempt = 0; attempt < 240; attempt++) {
         await new Promise((r) => setTimeout(r, 2500));
         const pollRes = await fetch(`/api/render/${jobId}`);
         if (!pollRes.ok) {
