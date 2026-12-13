@@ -6,11 +6,11 @@ import { del } from "@vercel/blob";
 import {
   addBundleToSandbox,
   createSandbox,
-  getRenderProgress,
   renderMediaOnVercel,
   renderStillOnVercel,
   uploadToVercelBlob,
 } from "@remotion/vercel";
+import { Sandbox } from "@vercel/sandbox";
 import { PutObjectCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand } from "@aws-sdk/client-s3";
 import { getDb, notifications, renderExports, renderJobs } from "@/db";
 import { configureCloudinary } from "@/lib/cloudinary";
@@ -289,10 +289,16 @@ export async function startSandboxRender(jobId: string) {
         },
       });
 
+      const resolvedSandboxId =
+        sandboxId ||
+        (sandbox as unknown as { name?: string; id?: string }).name ||
+        (sandbox as unknown as { id?: string }).id ||
+        null;
+
       await db
         .update(renderJobs)
         .set({
-          sandboxId,
+          sandboxId: resolvedSandboxId,
           renderId: cmdId,
           progress: 30,
           updatedAt: new Date(),
@@ -337,6 +343,84 @@ export async function startSandboxRender(jobId: string) {
   }
 }
 
+interface SandboxProgress {
+  stage: string;
+  overallProgress?: number;
+  url?: string;
+  size?: number;
+  message?: string;
+}
+
+async function getCompatRenderProgress(
+  sandboxName: string,
+  cmdId: string
+): Promise<SandboxProgress> {
+  let sandbox: Sandbox;
+  try {
+    sandbox = await Sandbox.get({ name: sandboxName });
+  } catch {
+    return { stage: "expired" };
+  }
+
+  let command;
+  try {
+    command = await sandbox.getCommand(cmdId);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes("sandbox_stopped") || msg.includes("no longer available")) {
+      return { stage: "expired" };
+    }
+    return { stage: "error", message: msg, overallProgress: 1 };
+  }
+
+  let buffer: Buffer | null = null;
+  try {
+    buffer = await sandbox.readFileToBuffer({ path: "/vercel/sandbox/progress.json" });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes("sandbox_stopped") || msg.includes("no longer available")) {
+      return { stage: "expired" };
+    }
+    return { stage: "error", message: msg, overallProgress: 1 };
+  }
+
+  if (!buffer) {
+    if (command.exitCode === null) {
+      return { stage: "starting", overallProgress: 0 };
+    }
+    const stderr = await command.stderr().catch(() => "");
+    const stdout = await command.stdout().catch(() => "");
+    return {
+      stage: "error",
+      message: [stderr, stdout].filter(Boolean).join(" ") || `Render exited (${command.exitCode})`,
+      overallProgress: 1,
+    };
+  }
+
+  let progress: SandboxProgress;
+  try {
+    progress = JSON.parse(buffer.toString("utf-8")) as SandboxProgress;
+  } catch {
+    return {
+      stage: "error",
+      message: "Could not parse the render progress file.",
+      overallProgress: 1,
+    };
+  }
+
+  if (command.exitCode !== null && command.exitCode !== 0) {
+    const stderr = await command.stderr().catch(() => "");
+    const stdout = await command.stdout().catch(() => "");
+    return {
+      stage: "error",
+      message: [stderr, stdout].filter(Boolean).join(" ") || `Render exited (${command.exitCode})`,
+      overallProgress: 1,
+    };
+  }
+
+  return progress;
+}
+
 export async function pollAndUpdateRenderJob(jobId: string) {
   const db = getDb();
   const [job] = await db
@@ -350,12 +434,9 @@ export async function pollAndUpdateRenderJob(jobId: string) {
     return job;
   }
 
-  const progress = await getRenderProgress({
-    sandboxId: job.sandboxId,
-    cmdId: job.renderId,
-  });
+  const progress = await getCompatRenderProgress(job.sandboxId, job.renderId);
 
-  if (progress.stage === "done") {
+  if (progress.stage === "done" && progress.url) {
     await transferBlobToCloudinaryAndCleanup({
       jobId: job.id,
       blobUrl: progress.url,
@@ -366,7 +447,7 @@ export async function pollAndUpdateRenderJob(jobId: string) {
       .update(renderJobs)
       .set({
         status: "failed",
-        errorMessage: progress.message,
+        errorMessage: progress.message ?? "Render failed in sandbox",
         finishedAt: new Date(),
         updatedAt: new Date(),
       })
@@ -382,7 +463,10 @@ export async function pollAndUpdateRenderJob(jobId: string) {
       })
       .where(eq(renderJobs.id, job.id));
   } else {
-    const pct = Math.max(30, Math.min(90, Math.round(progress.overallProgress * 90)));
+    const pct = Math.max(
+      30,
+      Math.min(90, Math.round((progress.overallProgress ?? 0) * 90))
+    );
     await db
       .update(renderJobs)
       .set({
