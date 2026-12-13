@@ -395,7 +395,7 @@ async function getCompatRenderProgress(
 
   let buffer: Buffer | null = null;
   try {
-    buffer = await sandbox.readFileToBuffer({ path: "/vercel/sandbox/progress.json" });
+    buffer = await sandbox.readFileToBuffer({ path: "progress.json" });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.includes("sandbox_stopped") || msg.includes("no longer available")) {

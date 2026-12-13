@@ -109,6 +109,19 @@ if (src.includes(oldPnpm)) {
   changed = true;
 }
 
+// 4. Use sandbox-cwd-relative progress.json & sandbox.cwd/remotion-bundle (Sandbox v5 cwd is not /vercel/sandbox)
+if (src.includes('"/vercel/sandbox/progress.json"')) {
+  src = src.replaceAll('"/vercel/sandbox/progress.json"', '"progress.json"');
+  changed = true;
+}
+if (src.includes("`/vercel/sandbox/${REMOTION_SANDBOX_BUNDLE_DIR}`")) {
+  src = src.replaceAll(
+    "`/vercel/sandbox/${REMOTION_SANDBOX_BUNDLE_DIR}`",
+    "`${sandbox.cwd}/${REMOTION_SANDBOX_BUNDLE_DIR}`"
+  );
+  changed = true;
+}
+
 if (changed) {
   fs.writeFileSync(targetPath, src, "utf8");
   console.log("[patch-remotion-vercel] Patched @remotion/vercel for Ubuntu/Debian & AL2023 sandboxes.");
