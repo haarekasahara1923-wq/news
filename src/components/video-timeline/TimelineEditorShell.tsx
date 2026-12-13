@@ -345,8 +345,8 @@ export function TimelineEditorShell({
   }, []);
 
   const saveToServer = useCallback(
-    async (next: GoonjVideoProject, createVersion = false) => {
-      if (!videoProjectId) return;
+    async (next: GoonjVideoProject, createVersion = false): Promise<boolean> => {
+      if (!videoProjectId) return false;
       setSavingState("saving");
       try {
         const res = await fetch(`/api/video-projects/${videoProjectId}`, {
@@ -354,10 +354,20 @@ export function TimelineEditorShell({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ json: next, createVersion }),
         });
-        if (!res.ok) throw new Error("Save failed");
+        if (!res.ok) {
+          const errData = (await res.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          setSavingState("error");
+          setStatusNote(errData.error || `Save failed (${res.status})`);
+          return false;
+        }
         setSavingState("saved");
+        return true;
       } catch {
         setSavingState("error");
+        setStatusNote("Network error while saving project");
+        return false;
       }
     },
     [videoProjectId]
@@ -1431,7 +1441,12 @@ export function TimelineEditorShell({
     setDownloadMp4Url(null);
     setRenderStatus("Saving & queueing MP4 render...");
     try {
-      await saveToServer(project, true);
+      const saved = await saveToServer(project, true);
+      if (!saved) {
+        setRenderStatus("Save failed — could not start MP4 render");
+        setRendering(false);
+        return;
+      }
       const res = await fetch(`/api/video-projects/${videoProjectId}/export`, {
         method: "POST",
       });
@@ -1448,27 +1463,28 @@ export function TimelineEditorShell({
       const jobId = data.job.id;
       setRenderStatus(`Rendering MP4 (${jobId.slice(0, 8)}…) 10%`);
 
-      // Poll job status until succeeded or failed
-      for (let attempt = 0; attempt < 90; attempt++) {
+      // Poll job status until done or failed
+      for (let attempt = 0; attempt < 120; attempt++) {
         await new Promise((r) => setTimeout(r, 2500));
         const pollRes = await fetch(`/api/render/${jobId}`);
         if (!pollRes.ok) continue;
         const pollData = (await pollRes.json()) as {
           job?: { status?: string; progress?: number; errorMessage?: string | null };
-          export?: { cloudinaryUrl?: string | null } | null;
+          export?: { downloadUrl?: string | null; cloudinaryUrl?: string | null } | null;
         };
         const status = pollData.job?.status;
         const pct = pollData.job?.progress ?? 20;
-        if (status === "succeeded" && pollData.export?.cloudinaryUrl) {
-          const url = pollData.export.cloudinaryUrl;
-          setDownloadMp4Url(url);
+        const readyUrl =
+          pollData.export?.downloadUrl || pollData.export?.cloudinaryUrl;
+        if ((status === "done" || status === "succeeded") && readyUrl) {
+          setDownloadMp4Url(readyUrl);
           setRenderStatus("Video Ready! Click Download MP4");
           setRendering(false);
           const safeName = `${(project.meta.title || "video").replace(/[^a-z0-9_-]+/gi, "_")}.mp4`;
-          await downloadToDevice(url, safeName);
+          await downloadToDevice(readyUrl, safeName);
           return;
         }
-        if (status === "failed" || status === "cancelled") {
+        if (status === "failed" || status === "cancelled" || status === "error") {
           setRenderStatus(
             pollData.job?.errorMessage || "Cloud render failed — check Render settings"
           );

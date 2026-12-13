@@ -128,13 +128,17 @@ export async function POST(
       },
     });
 
-    // Kick off Vercel Sandbox render asynchronously
-    startSandboxRender(job.id).catch((err) => {
-      console.error("Timeline render kickoff error:", err);
-    });
+    // Kick off Vercel Sandbox render and wait for sandbox creation
+    await startSandboxRender(job.id);
+
+    const [updatedJob] = await db
+      .select()
+      .from(renderJobs)
+      .where(eq(renderJobs.id, job.id))
+      .limit(1);
 
     return NextResponse.json(
-      { job, exportRecord },
+      { job: updatedJob ?? job, exportRecord },
       { status: 201 }
     );
   } catch (error) {

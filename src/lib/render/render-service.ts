@@ -12,9 +12,11 @@ import {
   uploadToVercelBlob,
 } from "@remotion/vercel";
 import { bundle } from "@remotion/bundler";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { getDb, notifications, renderExports, renderJobs } from "@/db";
 import { configureCloudinary } from "@/lib/cloudinary";
 import { getServerEnv } from "@/lib/env";
+import { buildR2PublicUrl, getR2Client, getR2Config } from "@/lib/r2";
 import { getDimensions, type AspectRatio } from "@/remotion/types";
 
 let cachedBundleDir: string | null = null;
@@ -72,22 +74,74 @@ export async function transferBlobToCloudinaryAndCleanup(options: {
     })
     .where(eq(renderJobs.id, job.id));
 
-  const { cloudinary } = configureCloudinary();
-  const resourceType = job.kind === "video" ? "video" : "image";
-  const folder = `${env.CLOUDINARY_FOLDER}/exports/${job.id}`;
+  const dims = getDimensions(job.aspectRatio as AspectRatio);
+  const slug = String(job.inputPropsJson?.headline ?? job.compositionId);
+  const fileName = buildExportFileName(slug, job.aspectRatio, job.format);
 
-  const uploadRes = await cloudinary.uploader.upload(options.blobUrl, {
-    folder,
-    resource_type: resourceType,
-    public_id: `render_${job.id.slice(0, 8)}`,
-    overwrite: true,
-  });
+  let finalDownloadUrl = "";
+  let finalPublicId = "";
+  let finalBytes: number | null = options.bytes ?? null;
+  let finalWidth: number | null = dims.width;
+  let finalHeight: number | null = dims.height;
+  let finalDuration: string | null = null;
 
-  if (!uploadRes?.secure_url) {
-    throw new Error("Cloudinary upload verification failed");
+  const hasR2 = Boolean(
+    process.env.R2_ACCOUNT_ID &&
+      process.env.R2_ACCESS_KEY_ID &&
+      process.env.R2_SECRET_ACCESS_KEY &&
+      process.env.R2_BUCKET_NAME &&
+      process.env.R2_PUBLIC_URL
+  );
+
+  if (job.kind === "video" && hasR2) {
+    const blobRes = await fetch(options.blobUrl);
+    if (!blobRes.ok) {
+      throw new Error(`Failed to fetch rendered video blob (${blobRes.status})`);
+    }
+    const buf = Buffer.from(await blobRes.arrayBuffer());
+    const { bucketName } = getR2Config();
+    const r2Key = `exports/${job.id}/${fileName}`;
+    const r2Client = getR2Client();
+    await r2Client.send(
+      new PutObjectCommand({
+        Bucket: bucketName,
+        Key: r2Key,
+        Body: buf,
+        ContentType: "video/mp4",
+        ContentDisposition: `attachment; filename="${fileName}"`,
+      })
+    );
+    finalDownloadUrl = buildR2PublicUrl(r2Key);
+    finalPublicId = r2Key;
+    finalBytes = buf.byteLength;
+  } else {
+    const { cloudinary } = configureCloudinary();
+    const resourceType = job.kind === "video" ? "video" : "image";
+    const folder = `${env.CLOUDINARY_FOLDER}/exports/${job.id}`;
+
+    const uploadRes = await cloudinary.uploader.upload(options.blobUrl, {
+      folder,
+      resource_type: resourceType,
+      public_id: `render_${job.id.slice(0, 8)}`,
+      overwrite: true,
+    });
+
+    if (!uploadRes?.secure_url) {
+      throw new Error("Cloudinary upload verification failed");
+    }
+
+    finalDownloadUrl = uploadRes.secure_url;
+    finalPublicId = uploadRes.public_id;
+    finalBytes = uploadRes.bytes ?? options.bytes ?? null;
+    finalWidth = uploadRes.width ?? dims.width;
+    finalHeight = uploadRes.height ?? dims.height;
+    finalDuration =
+      typeof uploadRes.duration === "number"
+        ? String(uploadRes.duration)
+        : null;
   }
 
-  // Delete temporary Vercel Blob after Cloudinary copy is verified
+  // Delete temporary Vercel Blob after storage copy is verified
   if (env.BLOB_READ_WRITE_TOKEN) {
     try {
       await del(options.blobUrl, { token: env.BLOB_READ_WRITE_TOKEN });
@@ -96,10 +150,6 @@ export async function transferBlobToCloudinaryAndCleanup(options: {
     }
   }
 
-  const dims = getDimensions(job.aspectRatio as AspectRatio);
-  const slug = String(job.inputPropsJson?.headline ?? job.compositionId);
-  const fileName = buildExportFileName(slug, job.aspectRatio, job.format);
-
   const [exportRow] = await db
     .insert(renderExports)
     .values({
@@ -107,15 +157,12 @@ export async function transferBlobToCloudinaryAndCleanup(options: {
       projectId: job.projectId,
       fileName,
       format: job.format,
-      cloudinaryPublicId: uploadRes.public_id,
-      downloadUrl: uploadRes.secure_url,
-      bytes: uploadRes.bytes ?? options.bytes ?? null,
-      width: uploadRes.width ?? dims.width,
-      height: uploadRes.height ?? dims.height,
-      durationSec:
-        typeof uploadRes.duration === "number"
-          ? String(uploadRes.duration)
-          : null,
+      cloudinaryPublicId: finalPublicId,
+      downloadUrl: finalDownloadUrl,
+      bytes: finalBytes,
+      width: finalWidth,
+      height: finalHeight,
+      durationSec: finalDuration,
     })
     .returning();
 
