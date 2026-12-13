@@ -460,9 +460,10 @@ export async function pollAndUpdateRenderJob(jobId: string) {
   // If not, fail the job with the sandbox log tail so the real cause is visible.
   const PRE_RENDER_STAGES = ["starting", "opening-browser", "selecting-composition"];
   const startedMs = (job.startedAt ?? job.createdAt).getTime();
+  const elapsedMs = Date.now() - startedMs;
   if (
-    PRE_RENDER_STAGES.includes(progress.stage) &&
-    Date.now() - startedMs > 4 * 60 * 1000
+    (progress.stage === "starting" && elapsedMs > 60 * 1000) ||
+    (PRE_RENDER_STAGES.includes(progress.stage) && elapsedMs > 2.5 * 60 * 1000)
   ) {
     let logTail = "";
     try {
@@ -536,7 +537,7 @@ export async function pollAndUpdateRenderJob(jobId: string) {
     .from(renderJobs)
     .where(eq(renderJobs.id, job.id))
     .limit(1);
-  return updated ?? job;
+  return Object.assign(updated ?? job, { stage: progress.stage });
 }
 
 /**

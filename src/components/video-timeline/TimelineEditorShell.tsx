@@ -1494,11 +1494,17 @@ export function TimelineEditorShell({
         }
         consecutivePollErrors = 0;
         const pollData = (await pollRes.json()) as {
-          job?: { status?: string; progress?: number; errorMessage?: string | null };
+          job?: {
+            status?: string;
+            progress?: number;
+            stage?: string;
+            errorMessage?: string | null;
+          };
           export?: { downloadUrl?: string | null; cloudinaryUrl?: string | null } | null;
         };
         const status = pollData.job?.status;
         const pct = pollData.job?.progress ?? 20;
+        const stageLabel = pollData.job?.stage ? ` [${pollData.job.stage}]` : "";
         const readyUrl =
           pollData.export?.downloadUrl || pollData.export?.cloudinaryUrl;
         if ((status === "done" || status === "succeeded") && readyUrl) {
@@ -1517,7 +1523,7 @@ export function TimelineEditorShell({
           return;
         }
         setRenderStatus(
-          `Rendering MP4... ${pct}% (${Math.round(((attempt + 1) * 2.5) / 60 * 10) / 10} min)`
+          `Rendering MP4... ${pct}%${stageLabel} (${Math.round(((attempt + 1) * 2.5) / 60 * 10) / 10} min)`
         );
       }
       setRenderStatus("Render still processing — check Archive shortly");
