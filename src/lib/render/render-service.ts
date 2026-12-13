@@ -268,6 +268,7 @@ export async function startSandboxRender(jobId: string) {
       },
     });
 
+    await sandbox.mkDir("remotion-bundle").catch(() => {});
     await addBundleToSandbox({ sandbox, bundleDir });
 
     const blobPath = `tmp-renders/${job.id}.${job.format}`;
