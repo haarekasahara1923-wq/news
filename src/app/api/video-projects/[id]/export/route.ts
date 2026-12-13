@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import crypto from "crypto";
 import { eq } from "drizzle-orm";
 import { requireApiUser } from "@/lib/auth-guard";
@@ -128,17 +128,17 @@ export async function POST(
       },
     });
 
-    // Kick off Vercel Sandbox render and wait for sandbox creation
-    await startSandboxRender(job.id);
-
-    const [updatedJob] = await db
-      .select()
-      .from(renderJobs)
-      .where(eq(renderJobs.id, job.id))
-      .limit(1);
+    // Kick off Vercel Sandbox render in background via Next.js after() so the 201 returns immediately
+    after(async () => {
+      try {
+        await startSandboxRender(job.id);
+      } catch (err) {
+        console.error("Timeline render kickoff error:", err);
+      }
+    });
 
     return NextResponse.json(
-      { job: updatedJob ?? job, exportRecord },
+      { job, exportRecord },
       { status: 201 }
     );
   } catch (error) {

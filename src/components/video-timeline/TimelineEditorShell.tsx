@@ -1450,12 +1450,22 @@ export function TimelineEditorShell({
       const res = await fetch(`/api/video-projects/${videoProjectId}/export`, {
         method: "POST",
       });
-      const data = (await res.json()) as {
+      const rawText = await res.text();
+      let data: {
         error?: string;
         job?: { id: string; status: string };
-      };
+      } = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        setRenderStatus(
+          `Render API error (${res.status}): ${rawText.slice(0, 120) || "Invalid server response"}`
+        );
+        setRendering(false);
+        return;
+      }
       if (!res.ok || !data.job?.id) {
-        setRenderStatus(data.error || "Render failed");
+        setRenderStatus(data.error || `Render failed (${res.status})`);
         setRendering(false);
         return;
       }
@@ -1494,8 +1504,10 @@ export function TimelineEditorShell({
         setRenderStatus(`Rendering MP4... ${pct}%`);
       }
       setRenderStatus("Render still processing — check Archive shortly");
-    } catch {
-      setRenderStatus("Failed to queue render");
+    } catch (err) {
+      setRenderStatus(
+        err instanceof Error ? `Failed to queue render: ${err.message}` : "Failed to queue render"
+      );
     } finally {
       setRendering(false);
     }
