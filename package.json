@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/bundle-remotion.mjs && next build",
+    "build": "node scripts/patch-remotion-vercel.mjs && node scripts/bundle-remotion.mjs && next build",
+    "postinstall": "node scripts/patch-remotion-vercel.mjs",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
