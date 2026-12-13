@@ -140,119 +140,127 @@ export async function uploadVideoToR2(options: {
 }): Promise<MediaAttachmentInput & { publicId: string; secureUrl: string }> {
   const mimeType = resolveR2VideoMimeType(options.file);
   let key = "";
+  let uploadedViaMultipart = false;
 
   if (options.file.size > MULTIPART_THRESHOLD_BYTES) {
-    const initRes = await fetch("/api/upload/video-multipart", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "init",
-        fileName: options.file.name,
-        fileType: mimeType,
-        fileSize: options.file.size,
-      }),
-    });
-
-    const initData = (await initRes.json()) as {
-      uploadId?: string;
-      key?: string;
-      partSize?: number;
-      partUrls?: Array<{ partNumber: number; url: string }>;
-      error?: string;
-    };
-
-    if (
-      !initRes.ok ||
-      !initData.uploadId ||
-      !initData.key ||
-      !initData.partSize ||
-      !initData.partUrls?.length
-    ) {
-      throw new Error(initData.error ?? "Failed to initialize multipart upload");
-    }
-
-    key = initData.key;
-    const partSize = initData.partSize;
-    const parts = initData.partUrls;
-    const totalBytes = options.file.size;
-    const loadedByPart = new Array<number>(parts.length).fill(0);
-    const completedParts: Array<{ PartNumber: number; ETag: string }> = new Array(
-      parts.length
-    );
-
-    const reportProgress = () => {
-      const sum = loadedByPart.reduce((acc, v) => acc + v, 0);
-      options.onProgress?.(Math.min(99, Math.round((sum / totalBytes) * 100)));
-    };
-
-    let nextIndex = 0;
-    const runWorker = async () => {
-      while (nextIndex < parts.length) {
-        const idx = nextIndex;
-        nextIndex += 1;
-        const part = parts[idx];
-        const start = idx * partSize;
-        const end = Math.min(start + partSize, totalBytes);
-        const chunk = options.file.slice(start, end);
-
-        let etag: string;
-        try {
-          etag = await putPartWithXhr(part.url, chunk, (loaded) => {
-            loadedByPart[idx] = loaded;
-            reportProgress();
-          });
-        } catch {
-          // Retry once on transient network blip
-          loadedByPart[idx] = 0;
-          etag = await putPartWithXhr(part.url, chunk, (loaded) => {
-            loadedByPart[idx] = loaded;
-            reportProgress();
-          });
-        }
-
-        loadedByPart[idx] = end - start;
-        reportProgress();
-        completedParts[idx] = { PartNumber: part.partNumber, ETag: etag };
-      }
-    };
-
     try {
-      await Promise.all(
-        Array.from(
-          { length: Math.min(MULTIPART_CONCURRENCY, parts.length) },
-          () => runWorker()
-        )
-      );
-
-      const compMultiRes = await fetch("/api/upload/video-multipart", {
+      const initRes = await fetch("/api/upload/video-multipart", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "complete",
-          key,
-          uploadId: initData.uploadId,
-          parts: completedParts,
+          action: "init",
+          fileName: options.file.name,
+          fileType: mimeType,
+          fileSize: options.file.size,
         }),
       });
-      if (!compMultiRes.ok) {
-        const errData = (await compMultiRes.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        throw new Error(errData.error ?? "Failed to assemble multipart video");
+
+      const initData = (await initRes.json()) as {
+        uploadId?: string;
+        key?: string;
+        partSize?: number;
+        partUrls?: Array<{ partNumber: number; url: string }>;
+        error?: string;
+      };
+
+      if (
+        !initRes.ok ||
+        !initData.uploadId ||
+        !initData.key ||
+        !initData.partSize ||
+        !initData.partUrls?.length
+      ) {
+        throw new Error(initData.error ?? "Failed to initialize multipart upload");
       }
-    } catch (err) {
-      void fetch("/api/upload/video-multipart", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "abort",
-          key,
-          uploadId: initData.uploadId,
-        }),
-      }).catch(() => {});
-      throw err;
+
+      key = initData.key;
+      const partSize = initData.partSize;
+      const parts = initData.partUrls;
+      const totalBytes = options.file.size;
+      const loadedByPart = new Array<number>(parts.length).fill(0);
+      const completedParts: Array<{ PartNumber: number; ETag: string }> = new Array(
+        parts.length
+      );
+
+      const reportProgress = () => {
+        const sum = loadedByPart.reduce((acc, v) => acc + v, 0);
+        options.onProgress?.(Math.min(99, Math.round((sum / totalBytes) * 100)));
+      };
+
+      let nextIndex = 0;
+      const runWorker = async () => {
+        while (nextIndex < parts.length) {
+          const idx = nextIndex;
+          nextIndex += 1;
+          const part = parts[idx];
+          const start = idx * partSize;
+          const end = Math.min(start + partSize, totalBytes);
+          const chunk = options.file.slice(start, end);
+
+          let etag: string;
+          try {
+            etag = await putPartWithXhr(part.url, chunk, (loaded) => {
+              loadedByPart[idx] = loaded;
+              reportProgress();
+            });
+          } catch {
+            loadedByPart[idx] = 0;
+            etag = await putPartWithXhr(part.url, chunk, (loaded) => {
+              loadedByPart[idx] = loaded;
+              reportProgress();
+            });
+          }
+
+          loadedByPart[idx] = end - start;
+          reportProgress();
+          completedParts[idx] = { PartNumber: part.partNumber, ETag: etag };
+        }
+      };
+
+      try {
+        await Promise.all(
+          Array.from(
+            { length: Math.min(MULTIPART_CONCURRENCY, parts.length) },
+            () => runWorker()
+          )
+        );
+
+        const compMultiRes = await fetch("/api/upload/video-multipart", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "complete",
+            key,
+            uploadId: initData.uploadId,
+            parts: completedParts,
+          }),
+        });
+        if (!compMultiRes.ok) {
+          const errData = (await compMultiRes.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          throw new Error(errData.error ?? "Failed to assemble multipart video");
+        }
+        uploadedViaMultipart = true;
+      } catch (err) {
+        void fetch("/api/upload/video-multipart", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "abort",
+            key,
+            uploadId: initData.uploadId,
+          }),
+        }).catch(() => {});
+        throw err;
+      }
+    } catch {
+      // Fallback to single presigned PUT if multipart fails (e.g. WebView ETag restriction)
+      uploadedViaMultipart = false;
     }
-  } else {
+  }
+
+  if (!uploadedViaMultipart) {
     const urlRes = await fetch("/api/upload/video-url", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

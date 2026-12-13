@@ -12,7 +12,12 @@ import {
   uploadToVercelBlob,
 } from "@remotion/vercel";
 import { bundle } from "@remotion/bundler";
-import { PutObjectCommand } from "@aws-sdk/client-s3";
+import {
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
+  PutObjectCommand,
+  UploadPartCommand,
+} from "@aws-sdk/client-s3";
 import { getDb, notifications, renderExports, renderJobs } from "@/db";
 import { configureCloudinary } from "@/lib/cloudinary";
 import { getServerEnv } from "@/lib/env";
@@ -85,15 +90,7 @@ export async function transferBlobToCloudinaryAndCleanup(options: {
   let finalHeight: number | null = dims.height;
   let finalDuration: string | null = null;
 
-  const hasR2 = Boolean(
-    process.env.R2_ACCOUNT_ID &&
-      process.env.R2_ACCESS_KEY_ID &&
-      process.env.R2_SECRET_ACCESS_KEY &&
-      process.env.R2_BUCKET_NAME &&
-      process.env.R2_PUBLIC_URL
-  );
-
-  if (job.kind === "video" && hasR2) {
+  if (job.kind === "video") {
     const blobRes = await fetch(options.blobUrl);
     if (!blobRes.ok) {
       throw new Error(`Failed to fetch rendered video blob (${blobRes.status})`);
@@ -102,15 +99,58 @@ export async function transferBlobToCloudinaryAndCleanup(options: {
     const { bucketName } = getR2Config();
     const r2Key = `exports/${job.id}/${fileName}`;
     const r2Client = getR2Client();
-    await r2Client.send(
-      new PutObjectCommand({
-        Bucket: bucketName,
-        Key: r2Key,
-        Body: buf,
-        ContentType: "video/mp4",
-        ContentDisposition: `attachment; filename="${fileName}"`,
-      })
-    );
+    const contentDisposition = `attachment; filename="${fileName}"`;
+    const partSize = 16 * 1024 * 1024;
+
+    if (buf.byteLength > 64 * 1024 * 1024) {
+      const created = await r2Client.send(
+        new CreateMultipartUploadCommand({
+          Bucket: bucketName,
+          Key: r2Key,
+          ContentType: "video/mp4",
+          ContentDisposition: contentDisposition,
+        })
+      );
+      if (!created.UploadId) {
+        throw new Error("R2 multipart upload did not return UploadId");
+      }
+      const parts: Array<{ PartNumber: number; ETag: string }> = [];
+      let partNumber = 1;
+      for (let offset = 0; offset < buf.byteLength; offset += partSize) {
+        const chunk = buf.subarray(offset, Math.min(offset + partSize, buf.byteLength));
+        const up = await r2Client.send(
+          new UploadPartCommand({
+            Bucket: bucketName,
+            Key: r2Key,
+            UploadId: created.UploadId,
+            PartNumber: partNumber,
+            Body: chunk,
+          })
+        );
+        if (!up.ETag) throw new Error("R2 UploadPart missing ETag");
+        parts.push({ PartNumber: partNumber, ETag: up.ETag });
+        partNumber += 1;
+      }
+      await r2Client.send(
+        new CompleteMultipartUploadCommand({
+          Bucket: bucketName,
+          Key: r2Key,
+          UploadId: created.UploadId,
+          MultipartUpload: { Parts: parts },
+        })
+      );
+    } else {
+      await r2Client.send(
+        new PutObjectCommand({
+          Bucket: bucketName,
+          Key: r2Key,
+          Body: buf,
+          ContentType: "video/mp4",
+          ContentDisposition: contentDisposition,
+        })
+      );
+    }
+
     finalDownloadUrl = buildR2PublicUrl(r2Key);
     finalPublicId = r2Key;
     finalBytes = buf.byteLength;

@@ -1943,7 +1943,7 @@ export function TimelineEditorShell({
                   </span>
                   <input
                     type="file"
-                    accept="image/*,video/*"
+                    accept="video/mp4,video/webm,video/quicktime,image/*,video/*"
                     disabled={uploading}
                     className="sr-only"
                     onChange={(e) => {
@@ -2245,7 +2245,7 @@ export function TimelineEditorShell({
             </span>
             <input
               type="file"
-              accept="image/*,video/*"
+              accept="video/mp4,video/webm,video/quicktime,image/*,video/*"
               disabled={uploading}
               className="sr-only"
               onChange={(e) => {
@@ -2669,7 +2669,7 @@ export function TimelineEditorShell({
                         </span>
                         <input
                           type="file"
-                          accept="image/*,video/*"
+                          accept="video/mp4,video/webm,video/quicktime,image/*,video/*"
                           disabled={uploading}
                           className="sr-only"
                           onChange={(e) => {
