@@ -94,50 +94,32 @@ function resolveR2VideoMimeType(file: File): string {
   return "video/mp4";
 }
 
-export async function uploadVideoToR2(options: {
-  file: File;
-  submissionId?: string;
-  onProgress?: UploadProgressCallback;
-}): Promise<MediaAttachmentInput & { publicId: string; secureUrl: string }> {
-  const mimeType = resolveR2VideoMimeType(options.file);
+const MULTIPART_THRESHOLD_BYTES = 16 * 1024 * 1024; // > 16 MB uses parallel multipart upload
+const MULTIPART_CONCURRENCY = 4;
 
-  const urlRes = await fetch("/api/upload/video-url", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      fileName: options.file.name,
-      fileType: mimeType,
-      fileSize: options.file.size,
-    }),
-  });
-
-  const urlData = (await urlRes.json()) as {
-    uploadUrl?: string;
-    key?: string;
-    publicUrl?: string;
-    error?: string;
-  };
-
-  if (!urlRes.ok || !urlData.uploadUrl || !urlData.key) {
-    throw new Error(urlData.error ?? "Failed to get video upload URL");
-  }
-
-  await new Promise<void>((resolve, reject) => {
+function putPartWithXhr(
+  url: string,
+  chunk: Blob,
+  onProgress: (loadedBytes: number) => void
+): Promise<string> {
+  return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("PUT", urlData.uploadUrl!);
-    xhr.setRequestHeader("Content-Type", mimeType);
+    xhr.open("PUT", url);
 
     xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable && e.total > 0) {
-        options.onProgress?.(Math.min(99, Math.round((e.loaded / e.total) * 100)));
-      }
+      if (e.lengthComputable) onProgress(e.loaded);
     };
 
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {
-        resolve();
+        const etag = xhr.getResponseHeader("ETag") || xhr.getResponseHeader("etag");
+        if (!etag) {
+          reject(new Error("Missing ETag header from R2 part upload"));
+          return;
+        }
+        resolve(etag);
       } else {
-        reject(new Error(`R2 upload failed (${xhr.status})`));
+        reject(new Error(`R2 part upload failed (${xhr.status})`));
       }
     };
 
@@ -147,14 +129,187 @@ export async function uploadVideoToR2(options: {
           "Network/CORS error during R2 video upload. Check R2 CORS policy allows PUT & Content-Type."
         )
       );
-    xhr.send(options.file);
+    xhr.send(chunk);
   });
+}
+
+export async function uploadVideoToR2(options: {
+  file: File;
+  submissionId?: string;
+  onProgress?: UploadProgressCallback;
+}): Promise<MediaAttachmentInput & { publicId: string; secureUrl: string }> {
+  const mimeType = resolveR2VideoMimeType(options.file);
+  let key = "";
+
+  if (options.file.size > MULTIPART_THRESHOLD_BYTES) {
+    const initRes = await fetch("/api/upload/video-multipart", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "init",
+        fileName: options.file.name,
+        fileType: mimeType,
+        fileSize: options.file.size,
+      }),
+    });
+
+    const initData = (await initRes.json()) as {
+      uploadId?: string;
+      key?: string;
+      partSize?: number;
+      partUrls?: Array<{ partNumber: number; url: string }>;
+      error?: string;
+    };
+
+    if (
+      !initRes.ok ||
+      !initData.uploadId ||
+      !initData.key ||
+      !initData.partSize ||
+      !initData.partUrls?.length
+    ) {
+      throw new Error(initData.error ?? "Failed to initialize multipart upload");
+    }
+
+    key = initData.key;
+    const partSize = initData.partSize;
+    const parts = initData.partUrls;
+    const totalBytes = options.file.size;
+    const loadedByPart = new Array<number>(parts.length).fill(0);
+    const completedParts: Array<{ PartNumber: number; ETag: string }> = new Array(
+      parts.length
+    );
+
+    const reportProgress = () => {
+      const sum = loadedByPart.reduce((acc, v) => acc + v, 0);
+      options.onProgress?.(Math.min(99, Math.round((sum / totalBytes) * 100)));
+    };
+
+    let nextIndex = 0;
+    const runWorker = async () => {
+      while (nextIndex < parts.length) {
+        const idx = nextIndex;
+        nextIndex += 1;
+        const part = parts[idx];
+        const start = idx * partSize;
+        const end = Math.min(start + partSize, totalBytes);
+        const chunk = options.file.slice(start, end);
+
+        let etag: string;
+        try {
+          etag = await putPartWithXhr(part.url, chunk, (loaded) => {
+            loadedByPart[idx] = loaded;
+            reportProgress();
+          });
+        } catch {
+          // Retry once on transient network blip
+          loadedByPart[idx] = 0;
+          etag = await putPartWithXhr(part.url, chunk, (loaded) => {
+            loadedByPart[idx] = loaded;
+            reportProgress();
+          });
+        }
+
+        loadedByPart[idx] = end - start;
+        reportProgress();
+        completedParts[idx] = { PartNumber: part.partNumber, ETag: etag };
+      }
+    };
+
+    try {
+      await Promise.all(
+        Array.from(
+          { length: Math.min(MULTIPART_CONCURRENCY, parts.length) },
+          () => runWorker()
+        )
+      );
+
+      const compMultiRes = await fetch("/api/upload/video-multipart", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "complete",
+          key,
+          uploadId: initData.uploadId,
+          parts: completedParts,
+        }),
+      });
+      if (!compMultiRes.ok) {
+        const errData = (await compMultiRes.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        throw new Error(errData.error ?? "Failed to assemble multipart video");
+      }
+    } catch (err) {
+      void fetch("/api/upload/video-multipart", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "abort",
+          key,
+          uploadId: initData.uploadId,
+        }),
+      }).catch(() => {});
+      throw err;
+    }
+  } else {
+    const urlRes = await fetch("/api/upload/video-url", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fileName: options.file.name,
+        fileType: mimeType,
+        fileSize: options.file.size,
+      }),
+    });
+
+    const urlData = (await urlRes.json()) as {
+      uploadUrl?: string;
+      key?: string;
+      publicUrl?: string;
+      error?: string;
+    };
+
+    if (!urlRes.ok || !urlData.uploadUrl || !urlData.key) {
+      throw new Error(urlData.error ?? "Failed to get video upload URL");
+    }
+
+    key = urlData.key;
+
+    await new Promise<void>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("PUT", urlData.uploadUrl!);
+      xhr.setRequestHeader("Content-Type", mimeType);
+
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && e.total > 0) {
+          options.onProgress?.(Math.min(99, Math.round((e.loaded / e.total) * 100)));
+        }
+      };
+
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve();
+        } else {
+          reject(new Error(`R2 upload failed (${xhr.status})`));
+        }
+      };
+
+      xhr.onerror = () =>
+        reject(
+          new Error(
+            "Network/CORS error during R2 video upload. Check R2 CORS policy allows PUT & Content-Type."
+          )
+        );
+      xhr.send(options.file);
+    });
+  }
 
   const completeRes = await fetch("/api/upload/video-complete", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      key: urlData.key,
+      key,
       fileName: options.file.name,
       mimeType,
       fileSize: options.file.size,

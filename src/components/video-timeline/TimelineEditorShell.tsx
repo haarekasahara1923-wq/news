@@ -996,18 +996,20 @@ export function TimelineEditorShell({
     setUploadProgress(0);
     setStatusNote(`Uploading ${file.name}...`);
     try {
-      const localDur = await getLocalMediaDuration(file);
       const isVideoFile = detectMediaKind(file) === "video";
       const uploader = isVideoFile ? uploadVideoToR2 : uploadFileToCloudinary;
-      const res = await uploader({
-        file,
-        onProgress: (pct) => {
-          setUploadProgress(pct);
-          setStatusNote(
-            `Uploading ${file.name}${isVideoFile ? " to R2" : ""}... ${pct}%`
-          );
-        },
-      });
+      const [localDur, res] = await Promise.all([
+        getLocalMediaDuration(file),
+        uploader({
+          file,
+          onProgress: (pct) => {
+            setUploadProgress(pct);
+            setStatusNote(
+              `Uploading ${file.name}${isVideoFile ? " to R2" : ""}... ${pct}%`
+            );
+          },
+        }),
+      ]);
       const resolvedDuration = localDur ?? res.durationSec ?? 5;
       const dims = getVideoDimensions(cur.meta.ratio);
       const isAudio = res.kind === "audio";
@@ -1329,18 +1331,20 @@ export function TimelineEditorShell({
     setUploadProgress(0);
     setStatusNote(`Uploading overlay ${file.name}...`);
     try {
-      const localDur = await getLocalMediaDuration(file);
       const isVideoFile = detectMediaKind(file) === "video";
       const uploader = isVideoFile ? uploadVideoToR2 : uploadFileToCloudinary;
-      const res = await uploader({
-        file,
-        onProgress: (pct) => {
-          setUploadProgress(pct);
-          setStatusNote(
-            `Uploading overlay ${file.name}${isVideoFile ? " to R2" : ""}... ${pct}%`
-          );
-        },
-      });
+      const [localDur, res] = await Promise.all([
+        getLocalMediaDuration(file),
+        uploader({
+          file,
+          onProgress: (pct) => {
+            setUploadProgress(pct);
+            setStatusNote(
+              `Uploading overlay ${file.name}${isVideoFile ? " to R2" : ""}... ${pct}%`
+            );
+          },
+        }),
+      ]);
       addOverlayClip(
         res.kind === "video" ? "video" : "image",
         res.secureUrl,
