@@ -13,6 +13,10 @@ if (fs.existsSync(outDir)) {
 await bundle({
   entryPoint,
   outDir,
+  webpackOverride: (config) => ({
+    ...config,
+    devtool: false,
+  }),
 });
 
 console.log("[bundle-remotion] Done ->", outDir);
