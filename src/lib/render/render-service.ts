@@ -11,13 +11,7 @@ import {
   renderStillOnVercel,
   uploadToVercelBlob,
 } from "@remotion/vercel";
-import { bundle } from "@remotion/bundler";
-import {
-  CompleteMultipartUploadCommand,
-  CreateMultipartUploadCommand,
-  PutObjectCommand,
-  UploadPartCommand,
-} from "@aws-sdk/client-s3";
+import { PutObjectCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand } from "@aws-sdk/client-s3";
 import { getDb, notifications, renderExports, renderJobs } from "@/db";
 import { configureCloudinary } from "@/lib/cloudinary";
 import { getServerEnv } from "@/lib/env";
@@ -30,6 +24,7 @@ async function getRemotionBundleDir(): Promise<string> {
   if (cachedBundleDir && fs.existsSync(/*turbopackIgnore: true*/ cachedBundleDir)) {
     return cachedBundleDir;
   }
+  const { bundle } = await import("@remotion/bundler");
   const outDir = path.join(os.tmpdir(), "goonj-remotion-bundle");
   const entryPoint = path.join(process.cwd(), "src", "remotion", "index.ts");
   cachedBundleDir = await bundle({

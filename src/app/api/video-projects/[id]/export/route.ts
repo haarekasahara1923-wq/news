@@ -13,7 +13,6 @@ import {
 } from "@/db";
 import { canExportDesignForSafety } from "@/lib/design-engine/safety";
 import { goonjVideoProjectSchema } from "@/lib/video-timeline/types";
-import { startSandboxRender } from "@/lib/render/render-service";
 
 function authErrorResponse(error: unknown) {
   const message = error instanceof Error ? error.message : "Failed";
@@ -131,9 +130,24 @@ export async function POST(
     // Kick off Vercel Sandbox render in background via Next.js after() so the 201 returns immediately
     after(async () => {
       try {
+        const { startSandboxRender } = await import("@/lib/render/render-service");
         await startSandboxRender(job.id);
       } catch (err) {
+        const msg = err instanceof Error ? err.message : "Sandbox render kickoff failed";
         console.error("Timeline render kickoff error:", err);
+        try {
+          await db
+            .update(renderJobs)
+            .set({
+              status: "failed",
+              errorMessage: msg,
+              finishedAt: new Date(),
+              updatedAt: new Date(),
+            })
+            .where(eq(renderJobs.id, job.id));
+        } catch (dbErr) {
+          console.error("Failed to record render kickoff error:", dbErr);
+        }
       }
     });
 
