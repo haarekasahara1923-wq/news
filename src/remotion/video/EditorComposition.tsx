@@ -35,6 +35,7 @@ import {
 export interface EditorCompositionProps {
   project: GoonjVideoProject;
   useProxyMedia?: boolean;
+  localMediaOverrides?: Record<string, string>;
 }
 
 function resolveKeyframeValue(
@@ -188,7 +189,8 @@ const ClipVisualInner: React.FC<{
   clip: TimelineClip;
   useProxyMedia: boolean;
   trackMuted?: boolean;
-}> = ({ clip, useProxyMedia, trackMuted = false }) => {
+  localMediaOverrides?: Record<string, string>;
+}> = ({ clip, useProxyMedia, trackMuted = false, localMediaOverrides }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const localSec = frame / fps;
@@ -220,12 +222,9 @@ const ClipVisualInner: React.FC<{
     );
   }
 
-  const rawMediaUrl =
-    useProxyMedia && clip.proxyUrl ? clip.proxyUrl : clip.sourceUrl;
   const mediaUrl =
-    useProxyMedia && clip.kind === "video" && rawMediaUrl && !rawMediaUrl.includes("#")
-      ? `${rawMediaUrl}#t=0.05`
-      : rawMediaUrl;
+    (useProxyMedia && clip.sourceUrl && localMediaOverrides?.[clip.sourceUrl]) ||
+    (useProxyMedia && clip.proxyUrl ? clip.proxyUrl : clip.sourceUrl);
   const flipCss = [
     clip.flipH ? "scaleX(-1)" : "",
     clip.flipV ? "scaleY(-1)" : "",
@@ -577,7 +576,8 @@ const ClipVisual: React.FC<{
   clip: TimelineClip;
   useProxyMedia: boolean;
   trackMuted?: boolean;
-}> = ({ clip, useProxyMedia, trackMuted = false }) => {
+  localMediaOverrides?: Record<string, string>;
+}> = ({ clip, useProxyMedia, trackMuted = false, localMediaOverrides }) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   const localSec = frame / fps;
@@ -668,6 +668,7 @@ const ClipVisual: React.FC<{
         clip={clip}
         useProxyMedia={useProxyMedia}
         trackMuted={trackMuted}
+        localMediaOverrides={localMediaOverrides}
       />
       {live.scanlines && (
         <div
@@ -687,6 +688,7 @@ const ClipVisual: React.FC<{
 export const EditorComposition: React.FC<EditorCompositionProps> = ({
   project,
   useProxyMedia = false,
+  localMediaOverrides,
 }) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
@@ -803,6 +805,7 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
               clip={clip}
               useProxyMedia={useProxyMedia}
               trackMuted={!!trackMap.get(clip.trackId)?.muted}
+              localMediaOverrides={localMediaOverrides}
             />
           </Sequence>
         ))}
@@ -819,6 +822,7 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
               clip={clip}
               useProxyMedia={useProxyMedia}
               trackMuted={!!trackMap.get(clip.trackId)?.muted}
+              localMediaOverrides={localMediaOverrides}
             />
           </Sequence>
         ))}

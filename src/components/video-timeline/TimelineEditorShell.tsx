@@ -171,10 +171,35 @@ export function TimelineEditorShell({
   const router = useRouter();
   const [videoProjectId, setVideoProjectId] = useState<string | null>(null);
   const [project, setProject] = useState<GoonjVideoProject | null>(null);
+  const [localMediaOverrides, setLocalMediaOverrides] = useState<
+    Record<string, string>
+  >({});
   const playerInputProps = useMemo(
-    () => (project ? { project, useProxyMedia: true } : null),
-    [project]
+    () =>
+      project
+        ? { project, useProxyMedia: true, localMediaOverrides }
+        : null,
+    [project, localMediaOverrides]
   );
+  const playerStageRef = useRef<HTMLDivElement | null>(null);
+
+  // Prevent Android WebView from showing its giant grey default play-icon poster on <video>
+  useEffect(() => {
+    const root = playerStageRef.current;
+    if (!root) return;
+    const TRANSPARENT_POSTER =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    const patchVideos = () => {
+      root.querySelectorAll("video").forEach((v) => {
+        if (!v.poster) v.poster = TRANSPARENT_POSTER;
+        v.playsInline = true;
+      });
+    };
+    patchVideos();
+    const obs = new MutationObserver(patchVideos);
+    obs.observe(root, { childList: true, subtree: true });
+    return () => obs.disconnect();
+  }, [project?.clips.length]);
   const [history, setHistory] = useState<GoonjVideoProject[]>([]);
   const [historyIdx, setHistoryIdx] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -1021,6 +1046,13 @@ export function TimelineEditorShell({
         }),
       ]);
       const resolvedDuration = localDur ?? res.durationSec ?? 5;
+      if (isVideoFile && res.secureUrl) {
+        const localBlobUrl = URL.createObjectURL(file);
+        setLocalMediaOverrides((prev) => ({
+          ...prev,
+          [res.secureUrl]: localBlobUrl,
+        }));
+      }
       const dims = getVideoDimensions(cur.meta.ratio);
       const isAudio = res.kind === "audio";
       const trackId = isAudio ? "track-music" : "track-video";
@@ -1356,6 +1388,13 @@ export function TimelineEditorShell({
           },
         }),
       ]);
+      if (isVideoFile && res.secureUrl) {
+        const localBlobUrl = URL.createObjectURL(file);
+        setLocalMediaOverrides((prev) => ({
+          ...prev,
+          [res.secureUrl]: localBlobUrl,
+        }));
+      }
       addOverlayClip(
         res.kind === "video" ? "video" : "image",
         res.secureUrl,
@@ -1957,6 +1996,7 @@ export function TimelineEditorShell({
           }`}
         >
           <div
+            ref={playerStageRef}
             className="relative overflow-hidden rounded-lg shadow-2xl ring-1 ring-slate-800"
             style={{ width: previewW, height: previewH }}
           >
