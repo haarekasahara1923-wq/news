@@ -53,11 +53,8 @@ function findClipAtStagePoint(
   sy: number,
   selectedClipId: string | null
 ): TimelineClip | null {
-  // Check non-base overlays first (top-most / reverse order), then selected, then base
+  // Always prioritize overlay/text/badge/shape clips over the full-frame base video/image
   const ordered = [...clips].reverse().sort((a, b) => {
-    const aSel = a.id === selectedClipId ? 1 : 0;
-    const bSel = b.id === selectedClipId ? 1 : 0;
-    if (aSel !== bSel) return bSel - aSel;
     const aBase =
       (a.kind === "video" || a.kind === "image") &&
       !a.trackId.startsWith("track-overlay")
@@ -68,13 +65,16 @@ function findClipAtStagePoint(
       !b.trackId.startsWith("track-overlay")
         ? 1
         : 0;
-    return aBase - bBase;
+    if (aBase !== bBase) return aBase - bBase;
+    const aSel = a.id === selectedClipId ? 1 : 0;
+    const bSel = b.id === selectedClipId ? 1 : 0;
+    return bSel - aSel;
   });
 
   for (const clip of ordered) {
     if (clip.locked) continue;
     const { x, y, width: w, height: h } = clip.transform;
-    if (sx >= x - 12 && sx <= x + w + 12 && sy >= y - 12 && sy <= y + h + 12) {
+    if (sx >= x - 16 && sx <= x + w + 16 && sy >= y - 16 && sy <= y + h + 16) {
       return clip;
     }
   }
@@ -97,6 +97,7 @@ export default function KonvaPlayerOverlay({
   const pinchRef = useRef<PinchState | null>(null);
   const touchDragRef = useRef<TouchDragState | null>(null);
   const [isPinching, setIsPinching] = useState(false);
+  const [isTouchActive, setIsTouchActive] = useState(false);
 
   const clipsRef = useRef(clips);
   const selectedIdRef = useRef(selectedClipId);
@@ -193,11 +194,11 @@ export default function KonvaPlayerOverlay({
           const isBase =
             (hit.kind === "video" || hit.kind === "image") &&
             !hit.trackId.startsWith("track-overlay");
-          const alreadySelected = hit.id === selectedIdRef.current;
           onSelectRef.current(hit.id);
 
-          // Allow immediate 1-finger drag for overlays (and selected base clip)
-          if (!isBase || alreadySelected) {
+          // Only touch-drag overlays/text/badges/shapes; keep full-frame background locked on touch
+          if (!isBase) {
+            setIsTouchActive(true);
             e.preventDefault();
             e.stopPropagation();
             lockScroll(true);
@@ -276,6 +277,7 @@ export default function KonvaPlayerOverlay({
 
     const onTouchEnd = () => {
       lockScroll(false);
+      setIsTouchActive(false);
       const pinch = pinchRef.current;
       if (pinch) {
         pinchRef.current = null;
@@ -358,7 +360,7 @@ export default function KonvaPlayerOverlay({
                 width={clip.transform.width}
                 height={clip.transform.height}
                 rotation={clip.transform.rotation}
-                draggable={!isPinching && !clip.locked && (isSel || !isBase)}
+                draggable={!isTouchActive && !isPinching && !clip.locked && !isBase}
                 stroke={
                   isSel
                     ? "#38BDF8"

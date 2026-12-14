@@ -193,6 +193,23 @@ export function TimelineEditorShell({
       root.querySelectorAll("video").forEach((v) => {
         if (!v.poster) v.poster = TRANSPARENT_POSTER;
         v.playsInline = true;
+        if (!v.dataset.framePrimed) {
+          v.dataset.framePrimed = "1";
+          const nudgeFrame = () => {
+            if (v.paused && v.currentTime === 0 && v.readyState >= 2) {
+              try {
+                v.currentTime = 0.05;
+              } catch {
+                // ignore seek errors on unready media
+              }
+            }
+          };
+          if (v.readyState >= 2) {
+            nudgeFrame();
+          } else {
+            v.addEventListener("loadeddata", nudgeFrame, { once: true });
+          }
+        }
       });
     };
     patchVideos();
@@ -1122,12 +1139,13 @@ export function TimelineEditorShell({
       setSelectedClipId(id);
       seekToSec(newClip.startSec + 0.05);
       setTimeout(() => {
+        seekToSec(newClip.startSec + 0.05);
         timelineScrollRef.current?.scrollTo({
           left: Math.max(0, newClip.startSec * pxPerSec - 80),
           top: isAudio ? 220 : 0,
           behavior: "smooth",
         });
-      }, 60);
+      }, 220);
       setStatusNote(
         `Added "${newClip.name}" at ${newClip.startSec.toFixed(1)}s`
       );
