@@ -17,6 +17,7 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  Crop,
   Download,
   Eye,
   EyeOff,
@@ -231,6 +232,7 @@ export function TimelineEditorShell({
   const [pxPerSec, setPxPerSec] = useState(36);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [overlayEditMode, setOverlayEditMode] = useState(true);
+  const [cropMode, setCropMode] = useState(false);
   const [desktopInspectorOpen, setDesktopInspectorOpen] = useState(true);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [showTrackMenu, setShowTrackMenu] = useState(false);
@@ -2093,7 +2095,11 @@ export function TimelineEditorShell({
                     displayHeight={previewH}
                     clips={activeOverlayClips}
                     selectedClipId={selectedClipId}
-                    onSelectClip={(id, focusText) => selectClip(id, !!focusText)}
+                    cropMode={cropMode}
+                    onSelectClip={(id, focusText) => {
+                      if (id !== selectedClipId) setCropMode(false);
+                      selectClip(id, !!focusText);
+                    }}
                     onUpdateClipTransform={(id, t) => {
                       const target = project.clips.find((c) => c.id === id);
                       if (!target) return;
@@ -2101,6 +2107,7 @@ export function TimelineEditorShell({
                         transform: { ...target.transform, ...t },
                       });
                     }}
+                    onUpdateClipCrop={(id, crop) => updateClip(id, crop)}
                   />
                 )}
                 {selectedClip?.trackId.startsWith("track-overlay") &&
@@ -2142,6 +2149,60 @@ export function TimelineEditorShell({
                 ? "0.0s / 0.0s"
                 : `${currentSec.toFixed(1)}s / ${project.meta.durationSec.toFixed(1)}s`}
             </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (cropMode) {
+                  setCropMode(false);
+                  return;
+                }
+                const target =
+                  (selectedClip &&
+                  (selectedClip.kind === "video" || selectedClip.kind === "image")
+                    ? selectedClip
+                    : activeOverlayClips.find(
+                        (c) => c.kind === "video" || c.kind === "image"
+                      )) ?? null;
+                if (!target) {
+                  setStatusNote("Crop karne ke liye pehle video ya image clip select karein");
+                  return;
+                }
+                setSelectedClipId(target.id);
+                setOverlayEditMode(true);
+                if (isPlaying) playerRef.current?.pause();
+                setCropMode(true);
+                setStatusNote("Ungliyon (fingers) se orange Crop box ke handles drag karke crop karein");
+              }}
+              className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-semibold ${
+                cropMode
+                  ? "bg-amber-600 text-white ring-1 ring-amber-300"
+                  : "bg-slate-800 text-amber-300 hover:bg-slate-700"
+              }`}
+              title="Finger-drag Crop on mobile & desktop"
+            >
+              <Crop className="h-3.5 w-3.5" />
+              {cropMode ? "Done Crop" : "Crop"}
+            </button>
+            {selectedClip &&
+              ((selectedClip.cropTop ?? 0) > 0 ||
+                (selectedClip.cropRight ?? 0) > 0 ||
+                (selectedClip.cropBottom ?? 0) > 0 ||
+                (selectedClip.cropLeft ?? 0) > 0) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateClip(selectedClip.id, {
+                      cropTop: 0,
+                      cropRight: 0,
+                      cropBottom: 0,
+                      cropLeft: 0,
+                    })
+                  }
+                  className="rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700"
+                >
+                  Reset Crop
+                </button>
+              )}
             <button
               type="button"
               onClick={() => setOverlayEditMode((v) => !v)}

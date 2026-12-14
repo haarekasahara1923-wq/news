@@ -12,10 +12,20 @@ interface KonvaPlayerOverlayProps {
   displayHeight: number;
   clips: TimelineClip[];
   selectedClipId: string | null;
+  cropMode?: boolean;
   onSelectClip: (id: string | null, openSettings?: boolean) => void;
   onUpdateClipTransform: (
     id: string,
     transform: Partial<TimelineClip["transform"]>
+  ) => void;
+  onUpdateClipCrop?: (
+    id: string,
+    crop: {
+      cropTop: number;
+      cropRight: number;
+      cropBottom: number;
+      cropLeft: number;
+    }
   ) => void;
 }
 
@@ -88,8 +98,10 @@ export default function KonvaPlayerOverlay({
   displayHeight,
   clips,
   selectedClipId,
+  cropMode = false,
   onSelectClip,
   onUpdateClipTransform,
+  onUpdateClipCrop,
 }: KonvaPlayerOverlayProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<Konva.Stage | null>(null);
@@ -101,6 +113,7 @@ export default function KonvaPlayerOverlay({
 
   const clipsRef = useRef(clips);
   const selectedIdRef = useRef(selectedClipId);
+  const cropModeRef = useRef(cropMode);
   const onSelectRef = useRef(onSelectClip);
   const onUpdateRef = useRef(onUpdateClipTransform);
 
@@ -111,10 +124,18 @@ export default function KonvaPlayerOverlay({
   useEffect(() => {
     clipsRef.current = clips;
     selectedIdRef.current = selectedClipId;
+    cropModeRef.current = cropMode;
     onSelectRef.current = onSelectClip;
     onUpdateRef.current = onUpdateClipTransform;
     scaleRef.current = { scaleX, scaleY };
   });
+
+  const selectedClip = clips.find((c) => c.id === selectedClipId) ?? null;
+  const isCroppingMedia =
+    cropMode &&
+    Boolean(selectedClip) &&
+    !selectedClip?.locked &&
+    (selectedClip?.kind === "video" || selectedClip?.kind === "image");
 
   useEffect(() => {
     const tr = trRef.current;
@@ -125,6 +146,14 @@ export default function KonvaPlayerOverlay({
       tr.getLayer()?.batchDraw();
       return;
     }
+    if (isCroppingMedia) {
+      const cropNode = stage.findOne("#crop-handle-box");
+      if (cropNode) {
+        tr.nodes([cropNode]);
+        tr.getLayer()?.batchDraw();
+        return;
+      }
+    }
     const node = stage.findOne(`#ov-${selectedClipId}`);
     if (node) {
       tr.nodes([node]);
@@ -132,7 +161,7 @@ export default function KonvaPlayerOverlay({
     } else {
       tr.nodes([]);
     }
-  }, [selectedClipId, clips]);
+  }, [selectedClipId, clips, isCroppingMedia]);
 
   // Native non-passive touch listeners so preventDefault() actually stops page scrolling on mobile
   useEffect(() => {
@@ -148,6 +177,13 @@ export default function KonvaPlayerOverlay({
       const stage = stageRef.current;
       if (stage) {
         stage.container().style.touchAction = "none";
+      }
+
+      // In crop mode, let Konva's crop-handle-box & Transformer handles handle touch directly,
+      // while still locking background page scroll.
+      if (cropModeRef.current) {
+        lockScroll(true);
+        return;
       }
 
       if (e.touches.length === 2) {
@@ -220,6 +256,11 @@ export default function KonvaPlayerOverlay({
     };
 
     const onTouchMove = (e: TouchEvent) => {
+      if (cropModeRef.current) {
+        e.preventDefault();
+        return;
+      }
+
       const pinch = pinchRef.current;
       if (pinch && e.touches.length === 2) {
         e.preventDefault();
@@ -316,6 +357,38 @@ export default function KonvaPlayerOverlay({
     };
   }, []);
 
+  const commitCropFromRect = (
+    clip: TimelineClip,
+    rx: number,
+    ry: number,
+    rw: number,
+    rh: number
+  ) => {
+    if (!onUpdateClipCrop) return;
+    const bx = clip.transform.x;
+    const by = clip.transform.y;
+    const bw = Math.max(24, clip.transform.width);
+    const bh = Math.max(24, clip.transform.height);
+
+    const cx = Math.max(bx, Math.min(rx, bx + bw - 20));
+    const cy = Math.max(by, Math.min(ry, by + bh - 20));
+    const cw = Math.max(20, Math.min(rw, bx + bw - cx));
+    const ch = Math.max(20, Math.min(rh, by + bh - cy));
+
+    const cropLeft = Math.max(0, Math.min(90, Math.round(((cx - bx) / bw) * 100)));
+    const cropTop = Math.max(0, Math.min(90, Math.round(((cy - by) / bh) * 100)));
+    const cropRight = Math.max(
+      0,
+      Math.min(90, Math.round(((bx + bw - (cx + cw)) / bw) * 100))
+    );
+    const cropBottom = Math.max(
+      0,
+      Math.min(90, Math.round(((by + bh - (cy + ch)) / bh) * 100))
+    );
+
+    onUpdateClipCrop(clip.id, { cropTop, cropRight, cropBottom, cropLeft });
+  };
+
   return (
     <div
       ref={containerRef}
@@ -360,7 +433,13 @@ export default function KonvaPlayerOverlay({
                 width={clip.transform.width}
                 height={clip.transform.height}
                 rotation={clip.transform.rotation}
-                draggable={!isTouchActive && !isPinching && !clip.locked && !isBase}
+                draggable={
+                  !isCroppingMedia &&
+                  !isTouchActive &&
+                  !isPinching &&
+                  !clip.locked &&
+                  !isBase
+                }
                 stroke={
                   isSel
                     ? "#38BDF8"
@@ -401,13 +480,78 @@ export default function KonvaPlayerOverlay({
               />
             );
           })}
+
+          {isCroppingMedia && selectedClip && (
+            <Rect
+              id="crop-handle-box"
+              x={
+                selectedClip.transform.x +
+                ((selectedClip.cropLeft ?? 0) / 100) *
+                  selectedClip.transform.width
+              }
+              y={
+                selectedClip.transform.y +
+                ((selectedClip.cropTop ?? 0) / 100) *
+                  selectedClip.transform.height
+              }
+              width={Math.max(
+                24,
+                selectedClip.transform.width *
+                  (1 -
+                    ((selectedClip.cropLeft ?? 0) +
+                      (selectedClip.cropRight ?? 0)) /
+                      100)
+              )}
+              height={Math.max(
+                24,
+                selectedClip.transform.height *
+                  (1 -
+                    ((selectedClip.cropTop ?? 0) +
+                      (selectedClip.cropBottom ?? 0)) /
+                      100)
+              )}
+              stroke="#F59E0B"
+              strokeWidth={3}
+              dash={[8, 4]}
+              fill="rgba(245, 158, 11, 0.14)"
+              hitStrokeWidth={28}
+              draggable
+              onDragEnd={(e) => {
+                commitCropFromRect(
+                  selectedClip,
+                  e.target.x(),
+                  e.target.y(),
+                  e.target.width(),
+                  e.target.height()
+                );
+              }}
+              onTransformEnd={(e) => {
+                const n = e.target;
+                const sx = n.scaleX();
+                const sy = n.scaleY();
+                n.scaleX(1);
+                n.scaleY(1);
+                commitCropFromRect(
+                  selectedClip,
+                  n.x(),
+                  n.y(),
+                  n.width() * sx,
+                  n.height() * sy
+                );
+              }}
+            />
+          )}
+
           <Transformer
             ref={trRef}
-            rotateEnabled
-            anchorSize={18}
-            anchorCornerRadius={9}
+            rotateEnabled={!isCroppingMedia}
+            keepRatio={false}
+            anchorSize={isCroppingMedia ? 24 : 18}
+            anchorCornerRadius={isCroppingMedia ? 12 : 9}
             padding={6}
-            borderStroke="#38BDF8"
+            anchorStroke={isCroppingMedia ? "#F59E0B" : "#38BDF8"}
+            anchorFill="#FFFFFF"
+            borderStroke={isCroppingMedia ? "#F59E0B" : "#38BDF8"}
             borderStrokeWidth={2}
             boundBoxFunc={(oldBox, newBox) => {
               if (newBox.width < 24 || newBox.height < 18) return oldBox;

@@ -28,6 +28,7 @@ import {
   ArrowDown,
   ArrowUp,
   CloudUpload,
+  Crop,
   Copy,
   Download,
   Eye,
@@ -2581,6 +2582,7 @@ export default function KonvaCanvasEditor({
         <main
           ref={containerRef}
           onTouchMove={(e) => {
+            if (showCropPanel) return;
             if (e.touches.length === 2) {
               const dist = Math.hypot(
                 e.touches[0].clientX - e.touches[1].clientX,
@@ -2623,12 +2625,26 @@ export default function KonvaCanvasEditor({
                   <button
                     type="button"
                     onClick={() => setShowCropPanel((v) => !v)}
-                    className={`shrink-0 rounded px-2 py-1 ${
-                      showCropPanel ? "bg-amber-600 text-white" : "bg-slate-800"
+                    className={`inline-flex shrink-0 items-center gap-1 rounded px-2.5 py-1.5 font-semibold ${
+                      showCropPanel
+                        ? "bg-amber-600 text-white"
+                        : "bg-slate-800 text-amber-300 hover:bg-slate-700"
                     }`}
                   >
-                    {showCropPanel ? "Done Crop" : "Crop (Mouse)"}
+                    <Crop className="h-3.5 w-3.5" />
+                    {showCropPanel ? "Done Crop" : "Crop"}
                   </button>
+                  {selectedLayer.crop && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateLayer(selectedLayer.id, { crop: undefined })
+                      }
+                      className="shrink-0 rounded bg-slate-800 px-2 py-1.5 text-slate-300 hover:bg-slate-700"
+                    >
+                      Reset Crop
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={bgBusy}
@@ -2808,7 +2824,15 @@ export default function KonvaCanvasEditor({
               </button>
             </div>
           )}
-          <div className="relative rounded shadow-2xl ring-1 ring-slate-800">
+          <div
+            className={`relative rounded shadow-2xl ring-1 ring-slate-800 ${
+              showCropPanel ? "touch-none select-none" : ""
+            }`}
+            style={showCropPanel ? { touchAction: "none" } : undefined}
+            onContextMenu={(e) => {
+              if (showCropPanel) e.preventDefault();
+            }}
+          >
             <Stage
               ref={stageRef}
               width={Math.round(design.width * zoom)}
@@ -3127,6 +3151,7 @@ export default function KonvaCanvasEditor({
                       strokeWidth={3}
                       dash={[8, 4]}
                       fill="rgba(245, 158, 11, 0.12)"
+                      hitStrokeWidth={28}
                       draggable
                       onDragEnd={(e) => {
                         const cw = Math.max(
@@ -3218,6 +3243,13 @@ export default function KonvaCanvasEditor({
                   ref={transformerRef}
                   rotateEnabled={!showCropPanel}
                   keepRatio={false}
+                  anchorSize={showCropPanel ? 24 : 14}
+                  anchorCornerRadius={showCropPanel ? 12 : 4}
+                  padding={showCropPanel ? 6 : 2}
+                  anchorStroke={showCropPanel ? "#F59E0B" : "#38BDF8"}
+                  anchorFill="#FFFFFF"
+                  borderStroke={showCropPanel ? "#F59E0B" : "#38BDF8"}
+                  borderStrokeWidth={2}
                   boundBoxFunc={(oldBox, newBox) => {
                     if (newBox.width < 16 || newBox.height < 16) return oldBox;
                     return newBox;
