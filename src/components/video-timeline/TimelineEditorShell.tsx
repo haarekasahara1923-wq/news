@@ -1048,8 +1048,8 @@ export function TimelineEditorShell({
         trimOutSec: 0,
         speed: 1,
         volume: isAudio ? 0.75 : 0.9,
-        fadeInSec: 0.3,
-        fadeOutSec: 0.3,
+        fadeInSec: 0,
+        fadeOutSec: 0,
         autoDucking: isAudio,
         fitMode: "fill",
         focalPoint: { x: 0.5, y: 0.5 },
@@ -1063,7 +1063,7 @@ export function TimelineEditorShell({
           opacity: 1,
         },
         keyframes: [],
-        transitionIn: "fade",
+        transitionIn: "none",
         transitionOut: "none",
         text: "",
         fontFamily: "Noto Sans Devanagari",
@@ -1088,7 +1088,7 @@ export function TimelineEditorShell({
         })
       );
       setSelectedClipId(id);
-      seekToSec(newClip.startSec);
+      seekToSec(newClip.startSec + 0.05);
       setTimeout(() => {
         timelineScrollRef.current?.scrollTo({
           left: Math.max(0, newClip.startSec * pxPerSec - 80),
@@ -1333,6 +1333,7 @@ export function TimelineEditorShell({
     setDesktopInspectorOpen(true);
     setOverlayEditMode(true);
     setShowOverlayModal(false);
+    seekToSec(startSec + 0.05);
     setStatusNote(`Added ${slotLabels[chosenTrackId] ?? "Overlay"} "${newClip.name}" — drag/resize on preview`);
   };
 

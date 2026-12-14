@@ -220,8 +220,12 @@ const ClipVisualInner: React.FC<{
     );
   }
 
-  const mediaUrl =
+  const rawMediaUrl =
     useProxyMedia && clip.proxyUrl ? clip.proxyUrl : clip.sourceUrl;
+  const mediaUrl =
+    useProxyMedia && clip.kind === "video" && rawMediaUrl && !rawMediaUrl.includes("#")
+      ? `${rawMediaUrl}#t=0.05`
+      : rawMediaUrl;
   const flipCss = [
     clip.flipH ? "scaleX(-1)" : "",
     clip.flipV ? "scaleY(-1)" : "",
