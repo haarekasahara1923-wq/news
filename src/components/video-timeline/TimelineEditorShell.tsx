@@ -65,6 +65,21 @@ import {
   matchesShortcut,
   saveShortcuts,
 } from "@/lib/shortcuts";
+import {
+  clearLastEditorRoute,
+  loadEditorDraft,
+  markEditorSessionAlive,
+  saveEditorDraft,
+  saveLastEditorRoute,
+} from "@/lib/editor-session";
+
+interface VideoEditorDraft {
+  project: GoonjVideoProject;
+  videoProjectId?: string;
+  currentSec?: number;
+  selectedClipId?: string | null;
+  savedAt?: number;
+}
 
 function getLocalMediaDuration(file: File): Promise<number | null> {
   if (typeof document === "undefined") return Promise.resolve(null);
@@ -350,14 +365,66 @@ export function TimelineEditorShell({
         if (cancelled || !record) return;
 
         const rawParsed = goonjVideoProjectSchema.parse(record.json);
-        const parsed = {
+        let parsed = {
           ...rawParsed,
           tracks: rawParsed.tracks.map((t) => ({ ...t, collapsed: false })),
         };
+
+        const draft = loadEditorDraft<VideoEditorDraft>(
+          `goonj-video-draft-${legacyProjectId}`
+        );
+        const serverUpdatedMs =
+          typeof (record as { updatedAt?: string }).updatedAt === "string"
+            ? Date.parse((record as { updatedAt?: string }).updatedAt!)
+            : 0;
+        if (
+          draft?.project &&
+          (!serverUpdatedMs || (draft.savedAt ?? 0) >= serverUpdatedMs)
+        ) {
+          const draftParsed = goonjVideoProjectSchema.safeParse(draft.project);
+          if (draftParsed.success) {
+            parsed = {
+              ...draftParsed.data,
+              tracks: draftParsed.data.tracks.map((t) => ({
+                ...t,
+                collapsed: false,
+              })),
+            };
+          }
+        }
+
         setVideoProjectId(record.id);
         setProject(parsed);
         setHistory([parsed]);
         setHistoryIdx(0);
+
+        if (
+          typeof draft?.currentSec === "number" &&
+          Number.isFinite(draft.currentSec) &&
+          draft.currentSec > 0
+        ) {
+          const resumeSec = draft.currentSec;
+          currentSecRef.current = resumeSec;
+          setCurrentSec(resumeSec);
+          setTimeout(() => {
+            playerRef.current?.seekTo(Math.round(resumeSec * 30));
+          }, 250);
+        }
+        if (draft?.selectedClipId) {
+          setSelectedClipId(draft.selectedClipId);
+        }
+        if (typeof window !== "undefined") {
+          const params = new URLSearchParams(window.location.search);
+          if (params.has("blank")) {
+            params.delete("blank");
+            const qs = params.toString();
+            window.history.replaceState(
+              null,
+              "",
+              `${window.location.pathname}${qs ? `?${qs}` : ""}`
+            );
+          }
+        }
       } catch (err) {
         if (!cancelled) {
           setError(
@@ -436,9 +503,70 @@ export function TimelineEditorShell({
       autosaveTimerRef.current = setTimeout(() => {
         saveToServer(next, false);
       }, 900);
+
+      saveEditorDraft<VideoEditorDraft>(`goonj-video-draft-${legacyProjectId}`, {
+        project: next,
+        videoProjectId: videoProjectId ?? undefined,
+        currentSec: currentSecRef.current,
+        selectedClipId,
+        savedAt: Date.now(),
+      });
     },
-    [saveToServer]
+    [legacyProjectId, saveToServer, selectedClipId, videoProjectId]
   );
+
+  const videoProjectIdRef = useRef<string | null>(null);
+  const selectedClipIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    videoProjectIdRef.current = videoProjectId;
+  }, [videoProjectId]);
+  useEffect(() => {
+    selectedClipIdRef.current = selectedClipId;
+  }, [selectedClipId]);
+
+  useEffect(() => {
+    markEditorSessionAlive();
+    saveLastEditorRoute(
+      `/editor/${legacyProjectId}/timeline`,
+      project?.meta?.title || "Video Timeline"
+    );
+  }, [legacyProjectId, project?.meta?.title]);
+
+  useEffect(() => {
+    const persistNow = () => {
+      const curr = projectRef.current;
+      if (!curr) return;
+      const vpId = videoProjectIdRef.current;
+      saveEditorDraft<VideoEditorDraft>(`goonj-video-draft-${legacyProjectId}`, {
+        project: curr,
+        videoProjectId: vpId ?? undefined,
+        currentSec: currentSecRef.current,
+        selectedClipId: selectedClipIdRef.current,
+        savedAt: Date.now(),
+      });
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+      if (vpId) {
+        void fetch(`/api/video-projects/${vpId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ json: curr, createVersion: false }),
+          keepalive: true,
+        }).catch(() => {});
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") persistNow();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", persistNow);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", persistNow);
+    };
+  }, [legacyProjectId]);
 
   const undo = useCallback(() => {
     if (historyIdxRef.current <= 0) return;
@@ -1800,6 +1928,7 @@ export function TimelineEditorShell({
           <button
             type="button"
             onClick={async () => {
+              clearLastEditorRoute();
               await flushSave();
               router.push("/admin");
             }}

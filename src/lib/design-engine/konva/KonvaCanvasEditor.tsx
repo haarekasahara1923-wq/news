@@ -84,7 +84,17 @@ import {
   type ShapeLayer,
   type TextLayer,
   bindDesignPlaceholders,
+  goonjDesignSchema,
 } from "@/lib/design-engine/types";
+import { loadEditorDraft, saveEditorDraft } from "@/lib/editor-session";
+
+interface DesignEditorDraft {
+  design: GoonjDesign;
+  selectedId?: string | null;
+  zoom?: number;
+  stagePos?: { x: number; y: number };
+  savedAt?: number;
+}
 import {
   FLYER_PRESETS,
   YOUTUBE_PRESETS,
@@ -810,9 +820,81 @@ export default function KonvaCanvasEditor({
       autosaveTimerRef.current = setTimeout(() => {
         onAutosave(next);
       }, 900);
+
+      saveEditorDraft<DesignEditorDraft>(
+        `goonj-design-draft-${designId || projectId}`,
+        {
+          design: next,
+          selectedId,
+          zoom,
+          stagePos,
+          savedAt: Date.now(),
+        }
+      );
     },
-    [onAutosave]
+    [designId, onAutosave, projectId, selectedId, stagePos, zoom]
   );
+
+  useEffect(() => {
+    const draftKey = `goonj-design-draft-${designId || projectId}`;
+    const draft = loadEditorDraft<DesignEditorDraft>(draftKey);
+    if (!draft?.design) return;
+    const parsed = goonjDesignSchema.safeParse(draft.design);
+    if (!parsed.success) return;
+    const timer = window.setTimeout(() => {
+      designRef.current = parsed.data;
+      setDesign(parsed.data);
+      historyRef.current = [parsed.data];
+      historyIdxRef.current = 0;
+      setHistory([parsed.data]);
+      setHistoryIdx(0);
+      if (draft.selectedId) {
+        setSelectedId(draft.selectedId);
+      }
+      if (
+        typeof draft.zoom === "number" &&
+        Number.isFinite(draft.zoom) &&
+        draft.zoom > 0.05
+      ) {
+        setZoom(draft.zoom);
+      }
+      if (
+        draft.stagePos &&
+        Number.isFinite(draft.stagePos.x) &&
+        Number.isFinite(draft.stagePos.y)
+      ) {
+        setStagePos(draft.stagePos);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [designId, projectId]);
+
+  useEffect(() => {
+    const draftKey = `goonj-design-draft-${designId || projectId}`;
+    const persistNow = () => {
+      saveEditorDraft<DesignEditorDraft>(draftKey, {
+        design: designRef.current,
+        selectedId,
+        zoom,
+        stagePos,
+        savedAt: Date.now(),
+      });
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+        onAutosave(designRef.current);
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") persistNow();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", persistNow);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", persistNow);
+    };
+  }, [designId, onAutosave, projectId, selectedId, stagePos, zoom]);
 
   const canUndo = historyIdx > 0;
   const canRedo = historyIdx < history.length - 1;

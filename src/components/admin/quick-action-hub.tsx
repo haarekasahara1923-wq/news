@@ -10,8 +10,17 @@ import {
   Globe,
   Newspaper,
   Palette,
+  RotateCcw,
   Sparkles,
+  X,
 } from "lucide-react";
+import {
+  clearLastEditorRoute,
+  isEditorSessionAlive,
+  loadLastEditorRoute,
+  markEditorSessionAlive,
+  type LastEditorRoute,
+} from "@/lib/editor-session";
 
 interface QuickActionHubProps {
   adminName: string;
@@ -23,6 +32,7 @@ export function QuickActionHub({
 }: QuickActionHubProps) {
   const router = useRouter();
   const [launching, setLaunching] = useState<"design" | "timeline" | null>(null);
+  const [lastRoute, setLastRoute] = useState<LastEditorRoute | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -30,6 +40,18 @@ export function QuickActionHub({
     window.addEventListener("pageshow", reset);
     return () => window.removeEventListener("pageshow", reset);
   }, []);
+
+  useEffect(() => {
+    const saved = loadLastEditorRoute();
+    if (!saved) return;
+    if (!isEditorSessionAlive()) {
+      markEditorSessionAlive();
+      router.replace(saved.url);
+      return;
+    }
+    const timer = window.setTimeout(() => setLastRoute(saved), 0);
+    return () => window.clearTimeout(timer);
+  }, [router]);
 
   const openEditorMode = async (mode: "design" | "timeline") => {
     setError(null);
@@ -82,6 +104,40 @@ export function QuickActionHub({
           </p>
         </div>
       </div>
+
+      {lastRoute && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
+          <div className="flex items-center gap-2.5">
+            <RotateCcw className="h-4 w-4 text-amber-400 shrink-0" />
+            <span>
+              Resume your previous edit:{" "}
+              <strong className="font-semibold text-foreground">
+                {lastRoute.label}
+              </strong>
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => router.push(lastRoute.url)}
+              className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 cursor-pointer"
+            >
+              Resume Editing
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss resume banner"
+              onClick={() => {
+                clearLastEditorRoute();
+                setLastRoute(null);
+              }}
+              className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">

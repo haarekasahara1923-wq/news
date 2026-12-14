@@ -10,6 +10,11 @@ import {
   type GoonjDesign,
   goonjDesignSchema,
 } from "@/lib/design-engine/types";
+import {
+  clearLastEditorRoute,
+  markEditorSessionAlive,
+  saveLastEditorRoute,
+} from "@/lib/editor-session";
 
 const KonvaCanvasEditor = dynamic(
   () => import("@/lib/design-engine/konva/KonvaCanvasEditor"),
@@ -171,6 +176,7 @@ export function DesignEditorShell({ projectId }: { projectId: string }) {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ json }),
+          keepalive: true,
         });
         if (!res.ok) throw new Error("Autosave failed");
         setSavingState("saved");
@@ -278,6 +284,11 @@ export function DesignEditorShell({ projectId }: { projectId: string }) {
     }
   };
 
+  useEffect(() => {
+    markEditorSessionAlive();
+    saveLastEditorRoute(`/editor/${projectId}/design`, "Konva Canvas Studio");
+  }, [projectId]);
+
   if (loading) {
     return (
       <div className="flex h-[calc(100vh-56px)] items-center justify-center bg-slate-950 text-sm text-slate-300">
@@ -307,6 +318,7 @@ export function DesignEditorShell({ projectId }: { projectId: string }) {
         <div className="flex shrink-0 items-center gap-2">
           <Link
             href="/admin"
+            onClick={() => clearLastEditorRoute()}
             className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700"
             title="Go to Home Dashboard"
           >
@@ -315,6 +327,7 @@ export function DesignEditorShell({ projectId }: { projectId: string }) {
           </Link>
           <Link
             href={`/editor/${projectId}`}
+            onClick={() => clearLastEditorRoute()}
             className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-slate-200 hover:bg-slate-700"
           >
             <span className="hidden sm:inline">News Editor</span>
