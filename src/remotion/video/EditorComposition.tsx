@@ -809,6 +809,7 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
             key={clip.id}
             from={Math.round(clip.startSec * fps)}
             durationInFrames={Math.max(1, Math.round(clip.durationSec * fps))}
+            premountFor={30}
           >
             <ClipVisual
               clip={clip}

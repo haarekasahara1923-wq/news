@@ -1268,8 +1268,8 @@ export function TimelineEditorShell({
       trimOutSec: 0,
       speed: 1,
       volume: 1,
-      fadeInSec: 0.2,
-      fadeOutSec: 0.2,
+      fadeInSec: 0,
+      fadeOutSec: 0,
       autoDucking: false,
       fitMode: "fit",
       focalPoint: { x: 0.5, y: 0.5 },
@@ -1283,7 +1283,7 @@ export function TimelineEditorShell({
         opacity: 1,
       },
       keyframes: [],
-      transitionIn: "fade",
+      transitionIn: "none",
       transitionOut: "none",
       text: "",
       fontFamily: "Noto Sans Devanagari",
@@ -2022,6 +2022,8 @@ export function TimelineEditorShell({
                   fps={30}
                   style={{ width: previewW, height: previewH }}
                   controls={false}
+                  numberOfSharedAudioTags={8}
+                  acknowledgeRemotionLicense
                 />
 
                 {overlayEditMode && !isPlaying && (
@@ -2042,6 +2044,22 @@ export function TimelineEditorShell({
                     }}
                   />
                 )}
+                {selectedClip?.trackId.startsWith("track-overlay") &&
+                  selectedClip?.kind === "video" && (
+                    <button
+                      type="button"
+                      onClick={togglePlay}
+                      className="absolute right-2 bottom-2 z-20 inline-flex items-center gap-1 rounded-full bg-black/75 px-3 py-1.5 text-[11px] font-semibold text-white shadow-lg ring-1 ring-white/25 backdrop-blur hover:bg-blue-600"
+                      title="Play / Pause overlay video preview"
+                    >
+                      {isPlaying ? (
+                        <Pause className="h-3.5 w-3.5" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                      )}
+                      {isPlaying ? "Pause" : "Play Overlay"}
+                    </button>
+                  )}
               </>
             )}
           </div>
@@ -3072,8 +3090,17 @@ export function TimelineEditorShell({
                         className="h-20 w-full object-cover"
                       />
                     ) : (
-                      <div className="flex h-20 items-center justify-center bg-slate-950 text-sky-400">
-                        <Film className="h-6 w-6" />
+                      <div
+                        className="relative h-24 w-full bg-black"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <video
+                          src={item.mediaUrl}
+                          controls
+                          preload="metadata"
+                          playsInline
+                          className="h-full w-full object-cover"
+                        />
                       </div>
                     )}
                     <div className="truncate p-1 text-[10px] text-slate-300">
