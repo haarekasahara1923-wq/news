@@ -57,34 +57,31 @@ function getTouchDistance(t1: Touch, t2: Touch): number {
   return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
 }
 
-function findClipAtStagePoint(
+function isBaseMediaClip(clip: TimelineClip): boolean {
+  return (
+    (clip.kind === "video" || clip.kind === "image") &&
+    !clip.trackId.startsWith("track-overlay")
+  );
+}
+
+function findOverlayAtStagePoint(
   clips: TimelineClip[],
   sx: number,
   sy: number,
   selectedClipId: string | null
 ): TimelineClip | null {
-  // Always prioritize overlay/text/badge/shape clips over the full-frame base video/image
-  const ordered = [...clips].reverse().sort((a, b) => {
-    const aBase =
-      (a.kind === "video" || a.kind === "image") &&
-      !a.trackId.startsWith("track-overlay")
-        ? 1
-        : 0;
-    const bBase =
-      (b.kind === "video" || b.kind === "image") &&
-      !b.trackId.startsWith("track-overlay")
-        ? 1
-        : 0;
-    if (aBase !== bBase) return aBase - bBase;
-    const aSel = a.id === selectedClipId ? 1 : 0;
-    const bSel = b.id === selectedClipId ? 1 : 0;
-    return bSel - aSel;
-  });
+  const ordered = [...clips]
+    .filter((c) => !isBaseMediaClip(c) && !c.locked)
+    .reverse()
+    .sort((a, b) => {
+      const aSel = a.id === selectedClipId ? 1 : 0;
+      const bSel = b.id === selectedClipId ? 1 : 0;
+      return bSel - aSel;
+    });
 
   for (const clip of ordered) {
-    if (clip.locked) continue;
     const { x, y, width: w, height: h } = clip.transform;
-    if (sx >= x - 16 && sx <= x + w + 16 && sy >= y - 16 && sy <= y + h + 16) {
+    if (sx >= x - 20 && sx <= x + w + 20 && sy >= y - 20 && sy <= y + h + 20) {
       return clip;
     }
   }
@@ -108,6 +105,8 @@ export default function KonvaPlayerOverlay({
   const trRef = useRef<Konva.Transformer | null>(null);
   const pinchRef = useRef<PinchState | null>(null);
   const touchDragRef = useRef<TouchDragState | null>(null);
+  const localSelectedIdRef = useRef<string | null>(selectedClipId);
+  const lastBgTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const [isPinching, setIsPinching] = useState(false);
   const [isTouchActive, setIsTouchActive] = useState(false);
 
@@ -124,6 +123,7 @@ export default function KonvaPlayerOverlay({
   useEffect(() => {
     clipsRef.current = clips;
     selectedIdRef.current = selectedClipId;
+    localSelectedIdRef.current = selectedClipId;
     cropModeRef.current = cropMode;
     onSelectRef.current = onSelectClip;
     onUpdateRef.current = onUpdateClipTransform;
@@ -188,9 +188,42 @@ export default function KonvaPlayerOverlay({
 
       if (e.touches.length === 2) {
         touchDragRef.current = null;
-        const selId = selectedIdRef.current;
-        const clip = clipsRef.current.find((c) => c.id === selId);
+        const rect = el.getBoundingClientRect();
+        const { scaleX: sx, scaleY: sy } = scaleRef.current;
+        const midStageX =
+          ((e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left) / sx;
+        const midStageY =
+          ((e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top) / sy;
+
+        const currentSel = clipsRef.current.find(
+          (c) => c.id === (localSelectedIdRef.current ?? selectedIdRef.current)
+        );
+        let clip: TimelineClip | null =
+          currentSel && !isBaseMediaClip(currentSel) && !currentSel.locked
+            ? currentSel
+            : null;
+
+        if (!clip) {
+          clip = findOverlayAtStagePoint(
+            clipsRef.current,
+            midStageX,
+            midStageY,
+            localSelectedIdRef.current
+          );
+        }
+        if (!clip) {
+          clip =
+            clipsRef.current.find(
+              (c) => !isBaseMediaClip(c) && !c.locked
+            ) ?? null;
+        }
+        if (!clip && currentSel && !currentSel.locked) {
+          clip = currentSel;
+        }
         if (!clip || clip.locked) return;
+
+        localSelectedIdRef.current = clip.id;
+        onSelectRef.current(clip.id, false);
         e.preventDefault();
         e.stopPropagation();
         lockScroll(true);
@@ -219,38 +252,53 @@ export default function KonvaPlayerOverlay({
         const stageX = (e.touches[0].clientX - rect.left) / sx;
         const stageY = (e.touches[0].clientY - rect.top) / sy;
 
-        const hit = findClipAtStagePoint(
+        const hit = findOverlayAtStagePoint(
           clipsRef.current,
           stageX,
           stageY,
-          selectedIdRef.current
+          localSelectedIdRef.current ?? selectedIdRef.current
         );
 
         if (hit) {
-          const isBase =
-            (hit.kind === "video" || hit.kind === "image") &&
-            !hit.trackId.startsWith("track-overlay");
-          onSelectRef.current(hit.id);
-
-          // Only touch-drag overlays/text/badges/shapes; keep full-frame background locked on touch
-          if (!isBase) {
-            setIsTouchActive(true);
-            e.preventDefault();
-            e.stopPropagation();
-            lockScroll(true);
-            touchDragRef.current = {
-              clipId: hit.id,
-              startClientX: e.touches[0].clientX,
-              startClientY: e.touches[0].clientY,
-              initX: hit.transform.x,
-              initY: hit.transform.y,
-              lastX: hit.transform.x,
-              lastY: hit.transform.y,
-              moved: false,
-            };
-          }
+          lastBgTapRef.current = null;
+          localSelectedIdRef.current = hit.id;
+          onSelectRef.current(hit.id, false);
+          setIsTouchActive(true);
+          e.preventDefault();
+          e.stopPropagation();
+          lockScroll(true);
+          touchDragRef.current = {
+            clipId: hit.id,
+            startClientX: e.touches[0].clientX,
+            startClientY: e.touches[0].clientY,
+            initX: hit.transform.x,
+            initY: hit.transform.y,
+            lastX: hit.transform.x,
+            lastY: hit.transform.y,
+            moved: false,
+          };
         } else {
-          onSelectRef.current(null);
+          // Background main video: single tap does NOT move/edit it; double tap selects main video
+          e.preventDefault();
+          e.stopPropagation();
+          const now = Date.now();
+          const prevTap = lastBgTapRef.current;
+          if (
+            prevTap &&
+            now - prevTap.time < 340 &&
+            Math.hypot(stageX - prevTap.x, stageY - prevTap.y) < 48
+          ) {
+            lastBgTapRef.current = null;
+            const baseClip =
+              clipsRef.current.find((c) => isBaseMediaClip(c) && !c.locked) ??
+              null;
+            if (baseClip) {
+              localSelectedIdRef.current = baseClip.id;
+              onSelectRef.current(baseClip.id, false);
+            }
+          } else {
+            lastBgTapRef.current = { time: now, x: stageX, y: stageY };
+          }
         }
       }
     };
@@ -344,16 +392,16 @@ export default function KonvaPlayerOverlay({
       }
     };
 
-    el.addEventListener("touchstart", onTouchStart, { passive: false });
-    el.addEventListener("touchmove", onTouchMove, { passive: false });
-    el.addEventListener("touchend", onTouchEnd, { passive: false });
-    el.addEventListener("touchcancel", onTouchEnd, { passive: false });
+    el.addEventListener("touchstart", onTouchStart, { passive: false, capture: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false, capture: true });
+    el.addEventListener("touchend", onTouchEnd, { passive: false, capture: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: false, capture: true });
     return () => {
       lockScroll(false);
-      el.removeEventListener("touchstart", onTouchStart);
-      el.removeEventListener("touchmove", onTouchMove);
-      el.removeEventListener("touchend", onTouchEnd);
-      el.removeEventListener("touchcancel", onTouchEnd);
+      el.removeEventListener("touchstart", onTouchStart, { capture: true });
+      el.removeEventListener("touchmove", onTouchMove, { capture: true });
+      el.removeEventListener("touchend", onTouchEnd, { capture: true });
+      el.removeEventListener("touchcancel", onTouchEnd, { capture: true });
     };
   }, []);
 
@@ -455,8 +503,16 @@ export default function KonvaPlayerOverlay({
                   setCursor(isSel || !isBase ? "move" : "pointer")
                 }
                 onMouseLeave={() => setCursor("default")}
-                onClick={() => onSelectClip(clip.id)}
-                onDblClick={() => onSelectClip(clip.id, true)}
+                onClick={() => {
+                  if (!isBase) onSelectClip(clip.id, false);
+                }}
+                onDblClick={() => {
+                  if (isBase) {
+                    onSelectClip(clip.id, false);
+                  } else {
+                    onSelectClip(clip.id, true);
+                  }
+                }}
                 onDragEnd={(e) => {
                   onUpdateClipTransform(clip.id, {
                     x: Math.round(e.target.x()),

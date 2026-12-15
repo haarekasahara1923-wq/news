@@ -2146,8 +2146,8 @@ export function TimelineEditorShell({
         >
           <div
             ref={playerStageRef}
-            className="relative overflow-hidden rounded-lg shadow-2xl ring-1 ring-slate-800"
-            style={{ width: previewW, height: previewH }}
+            className="relative overflow-hidden rounded-lg shadow-2xl ring-1 ring-slate-800 touch-none overscroll-none"
+            style={{ width: previewW, height: previewH, touchAction: "none" }}
           >
             {project.clips.length === 0 ? (
               <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-slate-900/90 p-3 text-center">
@@ -2227,7 +2227,7 @@ export function TimelineEditorShell({
                     cropMode={cropMode}
                     onSelectClip={(id, focusText) => {
                       if (id !== selectedClipId) setCropMode(false);
-                      selectClip(id, !!focusText);
+                      selectClip(id, !!focusText, !!focusText);
                     }}
                     onUpdateClipTransform={(id, t) => {
                       const target = project.clips.find((c) => c.id === id);
@@ -2993,7 +2993,7 @@ export function TimelineEditorShell({
                           key={clip.id}
                           style={{ left: leftPx, width: widthPx }}
                           onClick={() =>
-                            selectClip(clip.id, false, !dragMovedRef.current)
+                            selectClip(clip.id, false, false)
                           }
                           onDoubleClick={() => selectClip(clip.id, true)}
                           onContextMenu={(e) => {
@@ -3167,7 +3167,12 @@ export function TimelineEditorShell({
 
       {/* Mobile Bottom Sheet Inspector */}
       {mobileSheetOpen && (
-        <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/60 lg:hidden">
+        <div
+          className="fixed inset-0 z-50 flex flex-col justify-end bg-black/60 lg:hidden"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileSheetOpen(false);
+          }}
+        >
           <div className="max-h-[75vh] overflow-y-auto rounded-t-2xl border-t border-slate-700 bg-slate-900 p-4">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-sm font-semibold">Clip Properties</span>
@@ -3254,7 +3259,12 @@ export function TimelineEditorShell({
 
       {/* Overlay Gallery Picker Modal */}
       {showOverlayModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowOverlayModal(false);
+          }}
+        >
           <div className="w-full max-w-lg space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-4 text-xs text-slate-100 shadow-2xl">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold">
@@ -3491,7 +3501,12 @@ export function TimelineEditorShell({
 
       {/* Split & Micro-Trim Options Modal */}
       {showSplitModal && selectedClip && (
-        <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/75 p-4">
+        <div
+          className="fixed inset-0 z-[75] flex items-center justify-center bg-black/75 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowSplitModal(false);
+          }}
+        >
           <div className="w-full max-w-md space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-4 text-xs text-slate-100 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-800 pb-2">
               <div>
