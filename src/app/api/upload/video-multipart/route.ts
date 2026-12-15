@@ -16,7 +16,7 @@ import {
   sanitizeVideoFileName,
 } from "@/lib/r2";
 
-const PART_SIZE_BYTES = 16 * 1024 * 1024; // 16 MB parts (R2 min is 5 MB)
+const PART_SIZE_BYTES = 8 * 1024 * 1024; // 8 MB parts for faster parallel upload (R2 min is 5 MB)
 
 const initSchema = z.object({
   action: z.literal("init"),

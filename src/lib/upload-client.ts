@@ -94,8 +94,9 @@ function resolveR2VideoMimeType(file: File): string {
   return "video/mp4";
 }
 
-const MULTIPART_THRESHOLD_BYTES = 16 * 1024 * 1024; // > 16 MB uses parallel multipart upload
-const MULTIPART_CONCURRENCY = 4;
+const MULTIPART_THRESHOLD_BYTES = 10 * 1024 * 1024; // > 10 MB uses parallel multipart upload
+const MULTIPART_CONCURRENCY = 6;
+const NO_ETAG_SESSION_KEY = "goonj:r2-no-etag";
 
 function putPartWithXhr(
   url: string,
@@ -142,7 +143,11 @@ export async function uploadVideoToR2(options: {
   let key = "";
   let uploadedViaMultipart = false;
 
-  if (options.file.size > MULTIPART_THRESHOLD_BYTES) {
+  const skipMultipart =
+    typeof window !== "undefined" &&
+    window.sessionStorage.getItem(NO_ETAG_SESSION_KEY) === "1";
+
+  if (!skipMultipart && options.file.size > MULTIPART_THRESHOLD_BYTES) {
     try {
       const initRes = await fetch("/api/upload/video-multipart", {
         method: "POST",
@@ -203,7 +208,16 @@ export async function uploadVideoToR2(options: {
               loadedByPart[idx] = loaded;
               reportProgress();
             });
-          } catch {
+          } catch (partErr) {
+            if (
+              partErr instanceof Error &&
+              /Missing ETag/i.test(partErr.message)
+            ) {
+              if (typeof window !== "undefined") {
+                window.sessionStorage.setItem(NO_ETAG_SESSION_KEY, "1");
+              }
+              throw partErr;
+            }
             loadedByPart[idx] = 0;
             etag = await putPartWithXhr(part.url, chunk, (loaded) => {
               loadedByPart[idx] = loaded;

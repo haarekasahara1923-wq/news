@@ -13,6 +13,8 @@ import React, {
 import { Player, type PlayerRef } from "@remotion/player";
 import {
   ArrowLeft,
+  ArrowLeftToLine,
+  ArrowRightToLine,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -1517,6 +1519,76 @@ export function TimelineEditorShell({
     setStatusNote(`Added ${slotLabels[chosenTrackId] ?? "Overlay"} "${newClip.name}" — drag/resize on preview`);
   };
 
+  const extendOverlayClip = useCallback(
+    (direction: "left" | "right" | "both") => {
+      const cur = projectRef.current;
+      if (!cur) return;
+      const isBaseMedia = (c: TimelineClip) =>
+        (c.kind === "video" || c.kind === "image") &&
+        !c.trackId.startsWith("track-overlay");
+
+      const currentSel = cur.clips.find((c) => c.id === selectedClipId);
+      let target: TimelineClip | undefined =
+        currentSel && !isBaseMedia(currentSel) ? currentSel : undefined;
+      if (!target) {
+        const now = currentSecRef.current;
+        target =
+          cur.clips.find(
+            (c) =>
+              !isBaseMedia(c) &&
+              now >= c.startSec &&
+              now <= c.startSec + c.durationSec
+          ) ?? cur.clips.find((c) => !isBaseMedia(c));
+      }
+      if (!target) {
+        setStatusNote("Add an overlay image or video first to extend");
+        return;
+      }
+
+      const baseClips = cur.clips.filter(isBaseMedia);
+      const fullMainEnd = Math.max(
+        cur.meta.durationSec,
+        ...baseClips.map((c) => Number((c.startSec + c.durationSec).toFixed(2))),
+        0.5
+      );
+
+      const oldEnd = Math.max(0.5, target.startSec + target.durationSec);
+      const nextStart =
+        direction === "left" || direction === "both" ? 0 : target.startSec;
+      const nextEnd =
+        direction === "right" || direction === "both"
+          ? Math.max(oldEnd, fullMainEnd)
+          : oldEnd;
+      const nextDuration = Math.max(0.5, Number((nextEnd - nextStart).toFixed(2)));
+
+      const targetId = target.id;
+      setSelectedClipId(targetId);
+      commitProject((prev) => ({
+        ...prev,
+        clips: prev.clips.map((c) =>
+          c.id === targetId
+            ? {
+                ...c,
+                startSec: nextStart,
+                durationSec: nextDuration,
+                ...(direction === "left" || direction === "both"
+                  ? { trimInSec: 0 }
+                  : {}),
+              }
+            : c
+        ),
+      }));
+      setStatusNote(
+        direction === "left"
+          ? `Extended "${target.name}" to start (0.0s)`
+          : direction === "right"
+            ? `Extended "${target.name}" to end (${nextEnd.toFixed(1)}s)`
+            : `Extended "${target.name}" across full video (0.0s – ${nextEnd.toFixed(1)}s)`
+      );
+    },
+    [commitProject, selectedClipId]
+  );
+
   const handleOverlayFileUpload = async (file: File) => {
     setUploading(true);
     setUploadProgress(0);
@@ -2332,6 +2404,43 @@ export function TimelineEditorShell({
                   Reset Crop
                 </button>
               )}
+            {project.clips.some(
+              (c) =>
+                !(
+                  (c.kind === "video" || c.kind === "image") &&
+                  !c.trackId.startsWith("track-overlay")
+                )
+            ) && (
+              <div
+                className="inline-flex items-center overflow-hidden rounded-md border border-violet-500/40 bg-violet-950/50 text-[11px] font-semibold text-violet-200"
+                title="Extend overlay to extreme left (0.0s) or extreme right (full video end)"
+              >
+                <button
+                  type="button"
+                  onClick={() => extendOverlayClip("left")}
+                  className="inline-flex items-center px-2 py-1 hover:bg-violet-700/60 active:bg-violet-600"
+                  title="Extend overlay to extreme left (0.0s)"
+                >
+                  <ArrowLeftToLine className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => extendOverlayClip("both")}
+                  className="border-x border-violet-500/30 px-2 py-1 text-[10px] hover:bg-violet-700/60 active:bg-violet-600"
+                  title="Extend overlay across full main video (start to end)"
+                >
+                  Extend
+                </button>
+                <button
+                  type="button"
+                  onClick={() => extendOverlayClip("right")}
+                  className="inline-flex items-center px-2 py-1 hover:bg-violet-700/60 active:bg-violet-600"
+                  title="Extend overlay to extreme right (full main video end)"
+                >
+                  <ArrowRightToLine className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => setOverlayEditMode((v) => !v)}
