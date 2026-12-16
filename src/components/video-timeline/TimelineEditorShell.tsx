@@ -1755,28 +1755,26 @@ export function TimelineEditorShell({
   const handleSplitAtPlayhead = useCallback(() => {
     const cur = projectRef.current;
     if (!cur) return;
+    const isSplittableAtPlayhead = (c: TimelineClip) =>
+      !c.locked &&
+      currentSec > c.startSec + 0.15 &&
+      currentSec < c.startSec + c.durationSec - 0.15;
+
+    const selected = selectedClipId
+      ? cur.clips.find((c) => c.id === selectedClipId)
+      : undefined;
+
     const target =
-      (selectedClipId
-        ? cur.clips.find((c) => c.id === selectedClipId)
-        : undefined) ??
+      (selected && isSplittableAtPlayhead(selected) ? selected : undefined) ??
       cur.clips.find(
         (c) =>
           (c.kind === "video" || c.kind === "image" || c.kind === "audio") &&
-          currentSec > c.startSec + 0.25 &&
-          currentSec < c.startSec + c.durationSec - 0.25
-      );
+          isSplittableAtPlayhead(c)
+      ) ??
+      cur.clips.find(isSplittableAtPlayhead);
 
     if (!target) {
-      setStatusNote("Select a clip & move the red playhead inside it to split");
-      return;
-    }
-    if (
-      currentSec <= target.startSec + 0.25 ||
-      currentSec >= target.startSec + target.durationSec - 0.25
-    ) {
-      setStatusNote(
-        `Move playhead inside "${target.name}" (${target.startSec.toFixed(1)}s–${(target.startSec + target.durationSec).toFixed(1)}s) to split`
-      );
+      setStatusNote("Move the red line inside a clip to split");
       return;
     }
     commitProject((prev) => splitClipAtTime(prev, target.id, currentSec));
@@ -2976,88 +2974,60 @@ export function TimelineEditorShell({
             <span>Overlay</span>
           </button>
 
-          {/* 3. Split */}
+          {/* 3. CapCut-style 1-Tap Split */}
           <button
             type="button"
-            onClick={openSplitOptions}
-            className="flex min-w-[52px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1.5 text-amber-300 hover:bg-slate-700"
+            onClick={handleSplitAtPlayhead}
+            className="flex min-w-[52px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-amber-500/20 px-2 py-1.5 text-amber-300 ring-1 ring-amber-500/40 hover:bg-amber-500/30"
+            title="Split clip at red playhead"
           >
             <Scissors className="h-4 w-4" />
             <span>Split</span>
           </button>
 
-          {/* 4. Start Cut / End Cut / Delete Cut */}
-          <button
-            type="button"
-            onClick={markCutStart}
-            className={`flex min-w-[58px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 ${
-              cutMarkStart !== null
-                ? "bg-amber-600/30 text-amber-200 ring-1 ring-amber-400"
-                : "bg-slate-800 text-amber-300 hover:bg-slate-700"
-            }`}
-          >
-            <Scissors className="h-4 w-4" />
-            <span>
-              {cutMarkStart !== null ? `In ${cutMarkStart.toFixed(1)}s` : "Start Cut"}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={markCutEnd}
-            className={`flex min-w-[58px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 ${
-              cutMarkEnd !== null
-                ? "bg-amber-600/30 text-amber-200 ring-1 ring-amber-400"
-                : "bg-slate-800 text-amber-300 hover:bg-slate-700"
-            }`}
-          >
-            <Scissors className="h-4 w-4" />
-            <span>
-              {cutMarkEnd !== null ? `Out ${cutMarkEnd.toFixed(1)}s` : "End Cut"}
-            </span>
-          </button>
-          {cutMarkStart !== null && cutMarkEnd !== null && (
-            <button
-              type="button"
-              onClick={deleteMarkedCut}
-              className="flex min-w-[60px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-rose-600 px-2 py-1.5 text-white hover:bg-rose-500"
-            >
-              <Trash2 className="h-4 w-4" />
-              <span>Del Cut</span>
-            </button>
-          )}
-          {(cutMarkStart !== null || cutMarkEnd !== null) && (
+          {/* 4. 1-Tap Delete Selected Clip */}
+          {selectedClip && !selectedClip.locked && (
             <button
               type="button"
               onClick={() => {
-                setCutMarkStart(null);
-                setCutMarkEnd(null);
+                const targetId = selectedClip.id;
+                commitProject((prev) => deleteClip(prev, targetId, true));
+                setSelectedClipId(null);
+                setStatusNote(`Deleted "${selectedClip.name}"`);
               }}
-              className="flex min-w-[44px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1.5 text-slate-300 hover:bg-slate-700"
+              className="flex min-w-[52px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-rose-600/25 px-2 py-1.5 text-rose-200 ring-1 ring-rose-500/40 hover:bg-rose-600/40"
+              title="Delete selected clip"
             >
-              <X className="h-4 w-4" />
-              <span>Clear</span>
+              <Trash2 className="h-4 w-4" />
+              <span>Delete</span>
             </button>
           )}
 
-          {/* 5. Hold X to Cut */}
+          {/* 5. Clear All (Near Front) */}
           <button
             type="button"
-            onPointerDown={startHoldTrim}
-            onPointerUp={finishHoldTrim}
-            onPointerLeave={finishHoldTrim}
-            onPointerCancel={finishHoldTrim}
-            className={`flex min-w-[58px] shrink-0 select-none flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 touch-none ${
-              holdTrimRange
-                ? "bg-rose-600 text-white ring-2 ring-rose-300"
-                : "bg-slate-800 text-amber-300 hover:bg-slate-700"
-            }`}
+            onClick={() => {
+              commitProject((prev) =>
+                recomputeProjectDuration({
+                  ...prev,
+                  meta: {
+                    ...prev.meta,
+                    tickerText: "",
+                    location: "",
+                  },
+                  tracks: prev.tracks.map((t) => ({ ...t, collapsed: false })),
+                  clips: [],
+                })
+              );
+              setSelectedClipId(null);
+              seekToSec(0);
+              setStatusNote("Timeline cleared — tap Import to add video or photo");
+            }}
+            className="flex min-w-[56px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-rose-900/50 px-2 py-1.5 text-rose-200 hover:bg-rose-800/70"
+            title="Clear all clips from timeline"
           >
-            <Scissors className="h-4 w-4" />
-            <span>
-              {holdTrimRange
-                ? `${(holdTrimRange.endSec - holdTrimRange.startSec).toFixed(1)}s`
-                : "Hold Cut"}
-            </span>
+            <Trash2 className="h-4 w-4" />
+            <span>Clear All</span>
           </button>
 
           {/* 6. Extend Overlay Left / Full / Right */}
@@ -3400,30 +3370,6 @@ export function TimelineEditorShell({
             <Film className="h-4 w-4" />
             <span>Scene</span>
           </Link>
-          <button
-            type="button"
-            onClick={() => {
-              commitProject((prev) =>
-                recomputeProjectDuration({
-                  ...prev,
-                  meta: {
-                    ...prev.meta,
-                    tickerText: "",
-                    location: "",
-                  },
-                  tracks: prev.tracks.map((t) => ({ ...t, collapsed: false })),
-                  clips: [],
-                })
-              );
-              setSelectedClipId(null);
-              seekToSec(0);
-              setStatusNote("Timeline cleared — tap Import to add video or photo");
-            }}
-            className="flex min-w-[56px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-rose-900/50 px-2 py-1.5 text-rose-200 hover:bg-rose-800/70"
-          >
-            <Trash2 className="h-4 w-4" />
-            <span>Clear All</span>
-          </button>
         </div>
       </div>
 
