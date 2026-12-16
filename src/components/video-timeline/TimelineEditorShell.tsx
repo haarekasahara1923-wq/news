@@ -443,7 +443,7 @@ export function TimelineEditorShell({
     };
   }, [legacyProjectId]);
 
-  // Poll Player frame for playhead sync
+  // Poll Player frame for playhead sync & keep red playhead centered while playing
   useEffect(() => {
     const timer = setInterval(() => {
       const p = playerRef.current;
@@ -452,10 +452,18 @@ export function TimelineEditorShell({
       const sec = Number((frame / 30).toFixed(2));
       currentSecRef.current = sec;
       setCurrentSec(sec);
-      setIsPlaying(p.isPlaying());
-    }, 100);
+      const playing = p.isPlaying();
+      setIsPlaying(playing);
+      if (playing) {
+        const scroller = timelineScrollRef.current;
+        if (scroller) {
+          const trackViewportW = Math.max(120, scroller.clientWidth - 144);
+          scroller.scrollLeft = Math.max(0, sec * pxPerSec - trackViewportW / 2);
+        }
+      }
+    }, 50);
     return () => clearInterval(timer);
-  }, []);
+  }, [pxPerSec]);
 
   const saveToServer = useCallback(
     async (next: GoonjVideoProject, createVersion = false): Promise<boolean> => {
@@ -648,8 +656,13 @@ export function TimelineEditorShell({
       holdTrimRef.current = updated;
       setHoldTrimRange(updated);
       seekToSec(nextEnd);
+      const scroller = timelineScrollRef.current;
+      if (scroller) {
+        const trackViewportW = Math.max(120, scroller.clientWidth - 144);
+        scroller.scrollLeft = Math.max(0, nextEnd * pxPerSec - trackViewportW / 2);
+      }
     }, 50);
-  }, [selectedClipId, seekToSec]);
+  }, [pxPerSec, selectedClipId, seekToSec]);
 
   const finishHoldTrim = useCallback(() => {
     if (holdTrimTimerRef.current) {
@@ -2875,7 +2888,7 @@ export function TimelineEditorShell({
           style={{
             width: Math.max(
               900,
-              Math.round((project.meta.durationSec + 4) * pxPerSec + 160)
+              Math.round((project.meta.durationSec + 4) * pxPerSec + 480)
             ),
           }}
         >
