@@ -288,6 +288,8 @@ export function TimelineEditorShell({
     startSec: number;
     endSec: number;
   } | null>(null);
+  const [cutMarkStart, setCutMarkStart] = useState<number | null>(null);
+  const [cutMarkEnd, setCutMarkEnd] = useState<number | null>(null);
 
   const playerRef = useRef<PlayerRef | null>(null);
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -688,6 +690,79 @@ export function TimelineEditorShell({
       `Cut ${range.startSec.toFixed(1)}s → ${range.endSec.toFixed(1)}s (${cutDur.toFixed(1)}s removed)`
     );
   }, [commitProject, seekToSec]);
+
+  const markCutStart = useCallback(() => {
+    const sec = Number(currentSecRef.current.toFixed(2));
+    setCutMarkStart(sec);
+    if (cutMarkEnd !== null && cutMarkEnd <= sec) {
+      setCutMarkEnd(null);
+    }
+    setStatusNote(`Start Cut marked at ${sec.toFixed(1)}s — ab End Cut par le jakar "End Cut" dabayein`);
+  }, [cutMarkEnd]);
+
+  const markCutEnd = useCallback(() => {
+    const sec = Number(currentSecRef.current.toFixed(2));
+    const start = cutMarkStart ?? 0;
+    if (Math.abs(sec - start) < 0.15) {
+      setStatusNote("Start aur End ke beech kam se kam 0.2s ka gap rakhein.");
+      return;
+    }
+    if (sec < start) {
+      setCutMarkStart(sec);
+      setCutMarkEnd(start);
+      setStatusNote(
+        `Cut Box ready: ${sec.toFixed(1)}s – ${start.toFixed(1)}s — ab "Delete Cut" dabayein`
+      );
+    } else {
+      if (cutMarkStart === null) setCutMarkStart(0);
+      setCutMarkEnd(sec);
+      setStatusNote(
+        `Cut Box ready: ${start.toFixed(1)}s – ${sec.toFixed(1)}s — ab "Delete Cut" dabayein`
+      );
+    }
+  }, [cutMarkStart]);
+
+  const deleteMarkedCut = useCallback(() => {
+    if (cutMarkStart === null || cutMarkEnd === null) return;
+    const boxStart = Math.min(cutMarkStart, cutMarkEnd);
+    const boxEnd = Math.max(cutMarkStart, cutMarkEnd);
+    const cutDur = Number((boxEnd - boxStart).toFixed(2));
+    if (cutDur < 0.15) {
+      setStatusNote("Cut range kam se kam 0.2s honi chahiye.");
+      return;
+    }
+    const cur = projectRef.current;
+    if (!cur) return;
+
+    const overlaps = (c: TimelineClip) =>
+      !c.locked && c.startSec < boxEnd && c.startSec + c.durationSec > boxStart;
+
+    const target =
+      (selectedClipId &&
+        cur.clips.find((c) => c.id === selectedClipId && overlaps(c))) ||
+      cur.clips.find(
+        (c) =>
+          overlaps(c) &&
+          (c.kind === "video" || c.kind === "image") &&
+          !c.trackId.startsWith("track-overlay")
+      ) ||
+      cur.clips.find(overlaps);
+
+    if (!target) {
+      setStatusNote("Selected Cut Box me koi unlocked clip nahi mila.");
+      return;
+    }
+
+    commitProject((prev) =>
+      cutRangeFromClip(prev, target.id, boxStart, boxEnd)
+    );
+    setCutMarkStart(null);
+    setCutMarkEnd(null);
+    seekToSec(boxStart);
+    setStatusNote(
+      `Deleted ${boxStart.toFixed(1)}s → ${boxEnd.toFixed(1)}s (${cutDur.toFixed(1)}s removed)`
+    );
+  }, [commitProject, cutMarkEnd, cutMarkStart, seekToSec, selectedClipId]);
 
   const togglePlay = useCallback(() => {
     const p = playerRef.current;
@@ -2588,6 +2663,60 @@ export function TimelineEditorShell({
                 ? `Cutting ${(holdTrimRange.endSec - holdTrimRange.startSec).toFixed(1)}s...`
                 : "Hold X to Cut"}
             </button>
+            <div className="inline-flex items-center overflow-hidden rounded-md border border-rose-500/40 bg-slate-900 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={markCutStart}
+                className={`px-2 py-1 transition ${
+                  cutMarkStart !== null
+                    ? "bg-amber-600/30 text-amber-200"
+                    : "text-amber-300 hover:bg-slate-800"
+                }`}
+                title="Mark Start Cut limit at current red line"
+              >
+                {cutMarkStart !== null
+                  ? `Start: ${cutMarkStart.toFixed(1)}s`
+                  : "Start Cut"}
+              </button>
+              <button
+                type="button"
+                onClick={markCutEnd}
+                className={`border-l border-slate-700 px-2 py-1 transition ${
+                  cutMarkEnd !== null
+                    ? "bg-amber-600/30 text-amber-200"
+                    : "text-amber-300 hover:bg-slate-800"
+                }`}
+                title="Mark End Cut limit at current red line"
+              >
+                {cutMarkEnd !== null
+                  ? `End: ${cutMarkEnd.toFixed(1)}s`
+                  : "End Cut"}
+              </button>
+              {cutMarkStart !== null && cutMarkEnd !== null && (
+                <button
+                  type="button"
+                  onClick={deleteMarkedCut}
+                  className="inline-flex items-center gap-1 border-l border-rose-500/40 bg-rose-600 px-2.5 py-1 text-white hover:bg-rose-500"
+                  title="Delete the highlighted Cut Box area"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Delete Cut
+                </button>
+              )}
+              {(cutMarkStart !== null || cutMarkEnd !== null) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCutMarkStart(null);
+                    setCutMarkEnd(null);
+                  }}
+                  className="border-l border-slate-700 px-1.5 py-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                  title="Clear cut selection box"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
             {!desktopInspectorOpen && (
               <button
                 type="button"
@@ -2930,6 +3059,36 @@ export function TimelineEditorShell({
               ))}
             </div>
           </div>
+
+          {/* Marked Start/End Cut Selection Box */}
+          {cutMarkStart !== null && cutMarkEnd === null && (
+            <div
+              style={{ left: 144 + cutMarkStart * pxPerSec }}
+              className="pointer-events-none absolute top-0 bottom-0 z-25 w-0.5 bg-amber-400"
+            >
+              <span className="ml-1 inline-block rounded bg-amber-500 px-1.5 py-0.5 text-[9px] font-bold text-slate-950 whitespace-nowrap">
+                START {cutMarkStart.toFixed(1)}s
+              </span>
+            </div>
+          )}
+          {cutMarkStart !== null && cutMarkEnd !== null && (
+            <div
+              style={{
+                left: 144 + Math.min(cutMarkStart, cutMarkEnd) * pxPerSec,
+                width: Math.max(
+                  6,
+                  Math.abs(cutMarkEnd - cutMarkStart) * pxPerSec
+                ),
+              }}
+              className="pointer-events-none absolute top-0 bottom-0 z-25 border-x-2 border-rose-400 bg-rose-500/30"
+            >
+              <span className="inline-block rounded-br bg-rose-600 px-1.5 py-0.5 text-[9px] font-bold text-white whitespace-nowrap shadow">
+                CUT {Math.min(cutMarkStart, cutMarkEnd).toFixed(1)}s–
+                {Math.max(cutMarkStart, cutMarkEnd).toFixed(1)}s (
+                {Math.abs(cutMarkEnd - cutMarkStart).toFixed(1)}s)
+              </span>
+            </div>
+          )}
 
           {/* Hold-to-Cut Range Highlight */}
           {holdTrimRange && holdTrimRange.endSec > holdTrimRange.startSec && (
