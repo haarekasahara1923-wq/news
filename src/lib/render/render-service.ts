@@ -281,6 +281,11 @@ export async function startSandboxRender(jobId: string) {
         inputProps,
         codec: "h264",
         audioCodec: "aac",
+        concurrency: 1,
+        offthreadVideoCacheSizeInBytes: 512 * 1024 * 1024,
+        offthreadVideoThreads: 2,
+        x264Preset: "veryfast",
+        crf: 20,
         detached: true,
         vercelBlob: {
           blobPath,

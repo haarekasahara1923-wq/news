@@ -5,8 +5,11 @@ import {
   Img,
   OffthreadVideo,
   Sequence,
+  continueRender,
+  delayRender,
   interpolate,
   useCurrentFrame,
+  useRemotionEnvironment,
   useVideoConfig,
 } from "remotion";
 import { DevanagariFontGate, MatraSafeText } from "../components/MatraSafeText";
@@ -108,11 +111,22 @@ const ChromaKeyVideo: React.FC<{
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [corsFailed, setCorsFailed] = useState(false);
+  const { isRendering } = useRemotionEnvironment();
 
   useEffect(() => {
     const v = videoRef.current;
     const c = canvasRef.current;
     if (!v || !c || corsFailed) return;
+
+    let done = false;
+    const handle = isRendering
+      ? delayRender("ChromaKeyVideo frame seek")
+      : null;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (handle !== null) continueRender(handle);
+    };
 
     const drawFrame = () => {
       const vw = v.videoWidth || 640;
@@ -123,7 +137,10 @@ const ChromaKeyVideo: React.FC<{
       if (c.width !== w) c.width = w;
       if (c.height !== h) c.height = h;
       const ctx = c.getContext("2d", { willReadFrequently: true });
-      if (!ctx) return;
+      if (!ctx) {
+        finish();
+        return;
+      }
       ctx.drawImage(v, 0, 0, w, h);
       try {
         const imgData = ctx.getImageData(0, 0, w, h);
@@ -132,29 +149,35 @@ const ChromaKeyVideo: React.FC<{
       } catch {
         setCorsFailed(true);
       }
+      finish();
     };
 
     const target = Math.max(0, timeSec);
-    if (Math.abs(v.currentTime - target) > 0.04) {
+    const needsSeek = Math.abs(v.currentTime - target) > 0.015;
+    if (needsSeek) {
       v.currentTime = target;
-    }
-    if (v.readyState >= 2) {
+    } else if (v.readyState >= 2) {
       drawFrame();
     }
     const onSeeked = () => drawFrame();
+    const safetyTimer =
+      handle !== null ? window.setTimeout(finish, 2500) : null;
     v.addEventListener("seeked", onSeeked);
     v.addEventListener("loadeddata", onSeeked);
     return () => {
+      if (safetyTimer !== null) window.clearTimeout(safetyTimer);
       v.removeEventListener("seeked", onSeeked);
       v.removeEventListener("loadeddata", onSeeked);
+      finish();
     };
-  }, [src, timeSec, keyColor, strength, corsFailed]);
+  }, [src, timeSec, keyColor, strength, corsFailed, isRendering]);
 
   if (corsFailed) {
     return (
       <OffthreadVideo
         src={src}
-        startFrom={Math.round(timeSec * 30)}
+        startFrom={startFrom}
+        playbackRate={playbackRate}
         volume={0}
         style={style}
       />
@@ -269,10 +292,10 @@ const ClipVisualInner: React.FC<{
       <div
         style={{
           position: "absolute",
-          left: x,
-          top: y,
-          width: clip.transform.width,
-          height: clip.transform.height,
+          left: Math.round(x),
+          top: Math.round(y),
+          width: Math.round(clip.transform.width),
+          height: Math.round(clip.transform.height),
           opacity,
           transform: `scale(${scale}) rotate(${clip.transform.rotation}deg) ${flipCss}`.trim(),
           overflow: "hidden",
@@ -345,10 +368,10 @@ const ClipVisualInner: React.FC<{
       <div
         style={{
           position: "absolute",
-          left: x,
-          top: y,
-          width: clip.transform.width,
-          height: clip.transform.height,
+          left: Math.round(x),
+          top: Math.round(y),
+          width: Math.round(clip.transform.width),
+          height: Math.round(clip.transform.height),
           opacity,
           transform: `scale(${scale}) rotate(${clip.transform.rotation}deg) ${flipCss}`.trim(),
           overflow: "hidden",
@@ -620,7 +643,7 @@ const ClipVisual: React.FC<{
 
   const t = clip.transform;
   const transformCss = [
-    `translate(${fx.tx + live.tx}px, ${fx.ty + live.ty}px)`,
+    `translate3d(${Math.round(fx.tx + live.tx)}px, ${Math.round(fx.ty + live.ty)}px, 0)`,
     fx.rotateY ? `perspective(1200px) rotateY(${fx.rotateY}deg)` : "",
     `scale(${fx.scale})`,
     fx.rotate ? `rotate(${fx.rotate}deg)` : "",
