@@ -2031,7 +2031,7 @@ export function TimelineEditorShell({
   };
 
   const dims = getVideoDimensions(project.meta.ratio);
-  const previewMaxH = desktopInspectorOpen ? 380 : 440;
+  const previewMaxH = desktopInspectorOpen ? 430 : 500;
   const previewScale = previewMaxH / dims.height;
   const previewW = Math.round(dims.width * previewScale);
   const previewH = Math.round(dims.height * previewScale);
@@ -2082,9 +2082,9 @@ export function TimelineEditorShell({
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100 select-none">
-      {/* Top Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2 text-xs">
-        <div className="flex items-center gap-2">
+      {/* Top Bar (Compact 1-row) */}
+      <header className="flex items-center justify-between gap-1.5 overflow-x-auto whitespace-nowrap border-b border-slate-800 bg-slate-900 px-2 py-1.5 text-[11px]">
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={async () => {
@@ -2092,22 +2092,12 @@ export function TimelineEditorShell({
               await flushSave();
               router.push("/admin");
             }}
-            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 hover:bg-slate-700"
+            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 hover:bg-slate-700"
             title="Go to Home Dashboard"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Home
+            <span>Home</span>
           </button>
-          <Link
-            href={`/editor/${legacyProjectId}`}
-            className="hidden sm:inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 hover:bg-slate-700"
-          >
-            Scene Mode
-          </Link>
-          <span className="hidden sm:inline-flex items-center gap-1 font-semibold text-sky-400">
-            <Film className="h-3.5 w-3.5" />
-            Video Timeline
-          </span>
           <select
             value={project.meta.templateId}
             onChange={(e) => {
@@ -2125,7 +2115,7 @@ export function TimelineEditorShell({
                 },
               }));
             }}
-            className="rounded border border-slate-700 bg-slate-800 px-2 py-1"
+            className="max-w-[115px] rounded border border-slate-700 bg-slate-800 px-1.5 py-1 sm:max-w-none"
             aria-label="Template preset"
           >
             {VIDEO_TEMPLATE_PRESETS.map((p) => (
@@ -2141,71 +2131,23 @@ export function TimelineEditorShell({
                 reframeVideoProject(prev, e.target.value as VideoRatio)
               )
             }
-            className="rounded border border-slate-700 bg-slate-800 px-2 py-1"
+            className="rounded border border-slate-700 bg-slate-800 px-1.5 py-1"
             aria-label="Aspect ratio"
           >
-            <option value="9:16">9:16 Reel</option>
-            <option value="16:9">16:9 YouTube</option>
-            <option value="1:1">1:1 Square</option>
+            <option value="9:16">9:16</option>
+            <option value="16:9">16:9</option>
+            <option value="1:1">1:1</option>
           </select>
           <input
             value={project.meta.title}
             onChange={(e) => patchMeta({ title: e.target.value })}
             placeholder="Video name"
             aria-label="Video name"
-            className="hidden w-40 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white sm:block"
+            className="hidden w-36 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white sm:block"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setShowNewVideo(true)}
-            className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2.5 py-1.5 font-semibold text-white hover:bg-emerald-600"
-            title="Start a new video"
-          >
-            <FilePlus2 className="h-3.5 w-3.5" />
-            New Video
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowRecent(true)}
-            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 hover:bg-slate-700"
-            title="Open last edited / recent videos"
-          >
-            <Clock className="h-3.5 w-3.5 text-sky-400" />
-            Last / Recent
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowShortcutsModal(true)}
-            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 hover:bg-slate-700"
-            title="Setup & Edit Keyboard Shortcuts"
-          >
-            <Keyboard className="h-3.5 w-3.5 text-amber-400" />
-            <span className="hidden md:inline">Shortcuts</span>
-          </button>
-          <button
-            type="button"
-            onClick={undo}
-            disabled={historyIdx <= 0}
-            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1.5 hover:bg-slate-700 disabled:opacity-40"
-            title="Go back one step (Ctrl+Z)"
-          >
-            <Undo2 className="h-3.5 w-3.5" />
-            <span>Undo</span>
-          </button>
-          <button
-            type="button"
-            onClick={redo}
-            disabled={historyIdx >= history.length - 1}
-            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1.5 hover:bg-slate-700 disabled:opacity-40"
-            title="Redo (Ctrl+Y)"
-          >
-            <Redo2 className="h-3.5 w-3.5" />
-            <span>Redo</span>
-          </button>
-
+        <div className="flex shrink-0 items-center gap-1.5">
           <span className="hidden sm:inline text-slate-400 px-1">
             {savingState === "saving"
               ? "Saving..."
@@ -2213,72 +2155,26 @@ export function TimelineEditorShell({
               ? "Saved"
               : ""}
           </span>
-
-          <button
-            type="button"
-            onClick={() => setShowAiStudio(true)}
-            className="inline-flex items-center gap-1 rounded bg-gradient-to-r from-violet-600 to-indigo-600 px-2.5 py-1.5 font-semibold text-white hover:from-violet-500 hover:to-indigo-500"
-            title="AI News Studio (Prompt, Link & Voice Mic)"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            AI Studio
-          </button>
-
-          <button
-            type="button"
-            onClick={handleThumbFromFrame}
-            className="hidden sm:inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 hover:bg-slate-700"
-          >
-            <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
-            Thumb from Frame
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              commitProject((prev) =>
-                recomputeProjectDuration({
-                  ...prev,
-                  meta: {
-                    ...prev.meta,
-                    tickerText: "",
-                    location: "",
-                  },
-                  tracks: prev.tracks.map((t) => ({ ...t, collapsed: false })),
-                  clips: [],
-                })
-              );
-              setSelectedClipId(null);
-              seekToSec(0);
-              setStatusNote("Timeline cleared — tap + to import your video or photo");
-            }}
-            className="inline-flex items-center gap-1 rounded bg-rose-900/70 px-2.5 py-1.5 text-rose-100 hover:bg-rose-800"
-            title="Remove all stuck clips and start blank"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Clear Clips
-          </button>
-
           <button
             type="button"
             onClick={async () => {
               await saveToServer(project, true);
               setStatusNote("Video project saved!");
             }}
-            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 hover:bg-slate-700"
+            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1 hover:bg-slate-700"
           >
             <Save className="h-3.5 w-3.5" />
-            {savingState === "saving" ? "Saving..." : "Save"}
+            <span>{savingState === "saving" ? "..." : "Save"}</span>
           </button>
 
           <button
             type="button"
             disabled={rendering}
             onClick={handleRenderMp4}
-            className="inline-flex items-center gap-1 rounded bg-blue-600 px-3 py-1.5 font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded bg-blue-600 px-2.5 py-1 font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            {rendering ? "Rendering..." : "Export MP4"}
+            <span>{rendering ? "Rendering..." : "Export MP4"}</span>
           </button>
 
           {downloadMp4Url && (
@@ -2288,10 +2184,10 @@ export function TimelineEditorShell({
                 const safeName = `${(project.meta.title || "video").replace(/[^a-z0-9_-]+/gi, "_")}.mp4`;
                 downloadToDevice(downloadMp4Url, safeName);
               }}
-              className="inline-flex items-center gap-1 rounded bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-500"
+              className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-500"
             >
               <Download className="h-3.5 w-3.5" />
-              Download MP4
+              <span>Download</span>
             </button>
           )}
         </div>
@@ -2419,309 +2315,48 @@ export function TimelineEditorShell({
             )}
           </div>
 
-          {/* Transport Controls */}
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+          {/* Slim Transport Row */}
+          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 text-xs">
             <button
               type="button"
               onClick={togglePlay}
-              className="inline-flex h-9 items-center gap-1 rounded-full bg-blue-600 px-4 font-semibold text-white hover:bg-blue-500"
+              className="inline-flex h-8 items-center gap-1 rounded-full bg-blue-600 px-3.5 font-semibold text-white hover:bg-blue-500"
             >
               {isPlaying ? (
-                <Pause className="h-4 w-4" />
+                <Pause className="h-3.5 w-3.5" />
               ) : (
-                <Play className="h-4 w-4" />
+                <Play className="h-3.5 w-3.5" />
               )}
               {isPlaying ? "Pause" : "Play"}
             </button>
-            <span className="font-mono text-slate-300">
+            <span className="font-mono text-[11px] text-slate-300">
               {project.clips.length === 0
                 ? "0.0s / 0.0s"
                 : `${currentSec.toFixed(1)}s / ${project.meta.durationSec.toFixed(1)}s`}
             </span>
             <button
               type="button"
-              onClick={() => {
-                if (cropMode) {
-                  setCropMode(false);
-                  return;
-                }
-                const target =
-                  (selectedClip &&
-                  (selectedClip.kind === "video" || selectedClip.kind === "image")
-                    ? selectedClip
-                    : activeOverlayClips.find(
-                        (c) => c.kind === "video" || c.kind === "image"
-                      )) ?? null;
-                if (!target) {
-                  setStatusNote("Crop karne ke liye pehle video ya image clip select karein");
-                  return;
-                }
-                setSelectedClipId(target.id);
-                setOverlayEditMode(true);
-                if (isPlaying) playerRef.current?.pause();
-                setCropMode(true);
-                setStatusNote("Ungliyon (fingers) se orange Crop box ke handles drag karke crop karein");
-              }}
-              className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-semibold ${
-                cropMode
-                  ? "bg-amber-600 text-white ring-1 ring-amber-300"
-                  : "bg-slate-800 text-amber-300 hover:bg-slate-700"
-              }`}
-              title="Finger-drag Crop on mobile & desktop"
+              onClick={undo}
+              disabled={historyIdx <= 0}
+              className="inline-flex h-8 items-center justify-center rounded-full bg-slate-800 px-2.5 text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+              title="Undo (Ctrl+Z)"
             >
-              <Crop className="h-3.5 w-3.5" />
-              {cropMode ? "Done Crop" : "Crop"}
+              <Undo2 className="h-3.5 w-3.5" />
             </button>
-            {selectedClip &&
-              ((selectedClip.cropTop ?? 0) > 0 ||
-                (selectedClip.cropRight ?? 0) > 0 ||
-                (selectedClip.cropBottom ?? 0) > 0 ||
-                (selectedClip.cropLeft ?? 0) > 0) && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateClip(selectedClip.id, {
-                      cropTop: 0,
-                      cropRight: 0,
-                      cropBottom: 0,
-                      cropLeft: 0,
-                    })
-                  }
-                  className="rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700"
-                >
-                  Reset Crop
-                </button>
-              )}
-            {project.clips.some(
-              (c) =>
-                !(
-                  (c.kind === "video" || c.kind === "image") &&
-                  !c.trackId.startsWith("track-overlay")
-                )
-            ) && (
-              <div
-                className="inline-flex items-center overflow-hidden rounded-md border border-violet-500/40 bg-violet-950/50 text-[11px] font-semibold text-violet-200"
-                title="Extend overlay to extreme left (0.0s) or extreme right (full video end)"
-              >
-                <button
-                  type="button"
-                  onClick={() => extendOverlayClip("left")}
-                  className="inline-flex items-center px-2 py-1 hover:bg-violet-700/60 active:bg-violet-600"
-                  title="Extend overlay to extreme left (0.0s)"
-                >
-                  <ArrowLeftToLine className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => extendOverlayClip("both")}
-                  className="border-x border-violet-500/30 px-2 py-1 text-[10px] hover:bg-violet-700/60 active:bg-violet-600"
-                  title="Extend overlay across full main video (start to end)"
-                >
-                  Extend
-                </button>
-                <button
-                  type="button"
-                  onClick={() => extendOverlayClip("right")}
-                  className="inline-flex items-center px-2 py-1 hover:bg-violet-700/60 active:bg-violet-600"
-                  title="Extend overlay to extreme right (full main video end)"
-                >
-                  <ArrowRightToLine className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
             <button
               type="button"
-              onClick={() => setOverlayEditMode((v) => !v)}
-              className={`rounded px-2.5 py-1 ${
-                overlayEditMode
-                  ? "bg-sky-900/60 text-sky-300 ring-1 ring-sky-700"
-                  : "bg-slate-800 text-slate-400"
-              }`}
+              onClick={redo}
+              disabled={historyIdx >= history.length - 1}
+              className="inline-flex h-8 items-center justify-center rounded-full bg-slate-800 px-2.5 text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+              title="Redo (Ctrl+Y)"
             >
-              Konva Handles: {overlayEditMode ? "ON" : "OFF"}
+              <Redo2 className="h-3.5 w-3.5" />
             </button>
-            {(() => {
-              const mainTrack = project.tracks.find(
-                (t) => t.id === "track-video"
-              );
-              const isMainMuted = !!mainTrack?.muted;
-              const overlayTracks = project.tracks.filter((t) =>
-                t.id.startsWith("track-overlay")
-              );
-              const hasOverlayVideo = project.clips.some(
-                (c) =>
-                  c.trackId.startsWith("track-overlay") && c.kind === "video"
-              );
-              const isOverlayMuted =
-                overlayTracks.length > 0 &&
-                overlayTracks.every((t) => !!t.muted);
-              const musicTrack = project.tracks.find(
-                (t) => t.id === "track-music"
-              );
-              const isMusicMuted = !!musicTrack?.muted;
-
-              return (
-                <>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      commitProject((prev) => ({
-                        ...prev,
-                        tracks: prev.tracks.map((t) =>
-                          t.id === "track-video"
-                            ? { ...t, muted: !t.muted }
-                            : t
-                        ),
-                      }))
-                    }
-                    className={`inline-flex items-center gap-1 rounded px-2.5 py-1 ${
-                      isMainMuted
-                        ? "bg-rose-900/60 text-rose-200 ring-1 ring-rose-700"
-                        : "bg-emerald-900/60 text-emerald-200 ring-1 ring-emerald-700"
-                    }`}
-                    title="Toggle main video speaker on/off"
-                  >
-                    {isMainMuted ? (
-                      <VolumeX className="h-3.5 w-3.5" />
-                    ) : (
-                      <Volume2 className="h-3.5 w-3.5" />
-                    )}
-                    Main: {isMainMuted ? "OFF" : "ON"}
-                  </button>
-                  {(hasOverlayVideo || overlayTracks.length > 0) && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        commitProject((prev) => ({
-                          ...prev,
-                          tracks: prev.tracks.map((t) =>
-                            t.id.startsWith("track-overlay")
-                              ? { ...t, muted: !isOverlayMuted }
-                              : t
-                          ),
-                        }))
-                      }
-                      className={`inline-flex items-center gap-1 rounded px-2.5 py-1 ${
-                        isOverlayMuted
-                          ? "bg-rose-900/60 text-rose-200 ring-1 ring-rose-700"
-                          : "bg-indigo-900/60 text-indigo-200 ring-1 ring-indigo-700"
-                      }`}
-                      title="Toggle overlay video speaker on/off"
-                    >
-                      {isOverlayMuted ? (
-                        <VolumeX className="h-3.5 w-3.5" />
-                      ) : (
-                        <Volume2 className="h-3.5 w-3.5" />
-                      )}
-                      Overlay: {isOverlayMuted ? "OFF" : "ON"}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      commitProject((prev) => ({
-                        ...prev,
-                        tracks: prev.tracks.map((t) =>
-                          t.id === "track-music"
-                            ? { ...t, muted: !t.muted }
-                            : t
-                        ),
-                      }))
-                    }
-                    className={`inline-flex items-center gap-1 rounded px-2.5 py-1 ${
-                      isMusicMuted
-                        ? "bg-rose-900/60 text-rose-200 ring-1 ring-rose-700"
-                        : "bg-teal-900/60 text-teal-200 ring-1 ring-teal-700"
-                    }`}
-                    title="Toggle background music on/off"
-                  >
-                    {isMusicMuted ? (
-                      <VolumeX className="h-3.5 w-3.5" />
-                    ) : (
-                      <Volume2 className="h-3.5 w-3.5" />
-                    )}
-                    Music: {isMusicMuted ? "OFF" : "ON"}
-                  </button>
-                </>
-              );
-            })()}
-            <button
-              type="button"
-              onPointerDown={startHoldTrim}
-              onPointerUp={finishHoldTrim}
-              onPointerLeave={finishHoldTrim}
-              onPointerCancel={finishHoldTrim}
-              className={`inline-flex select-none items-center gap-1 rounded px-2.5 py-1 font-medium touch-none ${
-                holdTrimRange
-                  ? "bg-rose-600 text-white ring-2 ring-rose-300"
-                  : "bg-slate-800 text-amber-300 hover:bg-slate-700"
-              }`}
-              title="Hold X key (or hold this button) to advance & cut video range"
-            >
-              <Scissors className="h-3.5 w-3.5" />
-              {holdTrimRange
-                ? `Cutting ${(holdTrimRange.endSec - holdTrimRange.startSec).toFixed(1)}s...`
-                : "Hold X to Cut"}
-            </button>
-            <div className="inline-flex items-center overflow-hidden rounded-md border border-rose-500/40 bg-slate-900 text-[11px] font-semibold">
-              <button
-                type="button"
-                onClick={markCutStart}
-                className={`px-2 py-1 transition ${
-                  cutMarkStart !== null
-                    ? "bg-amber-600/30 text-amber-200"
-                    : "text-amber-300 hover:bg-slate-800"
-                }`}
-                title="Mark Start Cut limit at current red line"
-              >
-                {cutMarkStart !== null
-                  ? `Start: ${cutMarkStart.toFixed(1)}s`
-                  : "Start Cut"}
-              </button>
-              <button
-                type="button"
-                onClick={markCutEnd}
-                className={`border-l border-slate-700 px-2 py-1 transition ${
-                  cutMarkEnd !== null
-                    ? "bg-amber-600/30 text-amber-200"
-                    : "text-amber-300 hover:bg-slate-800"
-                }`}
-                title="Mark End Cut limit at current red line"
-              >
-                {cutMarkEnd !== null
-                  ? `End: ${cutMarkEnd.toFixed(1)}s`
-                  : "End Cut"}
-              </button>
-              {cutMarkStart !== null && cutMarkEnd !== null && (
-                <button
-                  type="button"
-                  onClick={deleteMarkedCut}
-                  className="inline-flex items-center gap-1 border-l border-rose-500/40 bg-rose-600 px-2.5 py-1 text-white hover:bg-rose-500"
-                  title="Delete the highlighted Cut Box area"
-                >
-                  <Trash2 className="h-3 w-3" />
-                  Delete Cut
-                </button>
-              )}
-              {(cutMarkStart !== null || cutMarkEnd !== null) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCutMarkStart(null);
-                    setCutMarkEnd(null);
-                  }}
-                  className="border-l border-slate-700 px-1.5 py-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-                  title="Clear cut selection box"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              )}
-            </div>
             {!desktopInspectorOpen && (
               <button
                 type="button"
                 onClick={() => setDesktopInspectorOpen(true)}
-                className="hidden lg:inline-flex items-center gap-1 rounded bg-sky-700/80 px-2.5 py-1 font-medium text-white hover:bg-sky-600"
+                className="hidden lg:inline-flex h-8 items-center gap-1 rounded-full bg-sky-700/80 px-3 font-medium text-white hover:bg-sky-600"
                 title="Open Editing Options"
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -2788,212 +2423,10 @@ export function TimelineEditorShell({
         )}
       </div>
 
-      {/* Timeline Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-y border-slate-800 bg-slate-900 px-3 py-2 text-xs">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <label className="relative inline-flex h-9 cursor-pointer items-center gap-1.5 rounded bg-emerald-600 px-3 font-semibold text-white hover:bg-emerald-500">
-            <Plus className="h-3.5 w-3.5" />
-            <span>
-              {uploading ? `Uploading ${uploadProgress}%` : "Import Video / Photo"}
-            </span>
-            <input
-              type="file"
-              accept="video/mp4,video/webm,video/quicktime,image/*,video/*"
-              disabled={uploading}
-              className="sr-only"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) handleUploadMedia(f);
-                e.target.value = "";
-              }}
-            />
-          </label>
-
-          {/* Consolidated 4-in-1 CTA: Music, Voiceover, Blur Box, Subtitles */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setShowTrackMenu((v) => !v)}
-              className={`inline-flex h-9 items-center gap-1.5 rounded px-3 font-medium text-white ${
-                micRecording
-                  ? "animate-pulse bg-rose-600 hover:bg-rose-500"
-                  : "bg-teal-700 hover:bg-teal-600"
-              }`}
-              title="Music, Voiceover, Blur Box & Subtitles"
-            >
-              <Music className="h-3.5 w-3.5" />
-              <span>{micRecording ? "Recording Mic..." : "+ Audio / Sub / Blur"}</span>
-              <ChevronDown className="h-3.5 w-3.5" />
-            </button>
-            {showTrackMenu && (
-              <div className="absolute bottom-full left-0 z-50 mb-1.5 w-56 space-y-1 rounded-xl border border-slate-700 bg-slate-900 p-2 shadow-2xl">
-                <label className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-100 hover:bg-slate-800">
-                  <Music className="h-3.5 w-3.5 text-teal-400" />
-                  <span>Add Music (Audio)</span>
-                  <input
-                    type="file"
-                    accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.webm"
-                    disabled={uploading}
-                    className="sr-only"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      setShowTrackMenu(false);
-                      if (f) handleUploadMedia(f);
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowTrackMenu(false);
-                    toggleMicRecord();
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-100 hover:bg-slate-800"
-                >
-                  {micRecording ? (
-                    <Square className="h-3.5 w-3.5 text-rose-400" />
-                  ) : (
-                    <Mic className="h-3.5 w-3.5 text-rose-400" />
-                  )}
-                  <span>{micRecording ? "Stop Voiceover Mic" : "Record Voiceover (Mic)"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowTrackMenu(false);
-                    addQuickClip("blur");
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-100 hover:bg-slate-800"
-                >
-                  <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
-                  <span>Add Blur Box</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowTrackMenu(false);
-                    addQuickClip("subtitle");
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-100 hover:bg-slate-800"
-                >
-                  <Type className="h-3.5 w-3.5 text-sky-400" />
-                  <span>Add Subtitle</span>
-                </button>
-                <label className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-100 hover:bg-slate-800">
-                  <FilePlus2 className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>Import .SRT / .VTT Subtitles</span>
-                  <input
-                    type="file"
-                    accept=".srt,.vtt,text/plain"
-                    className="sr-only"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      setShowTrackMenu(false);
-                      if (f) handleImportSrt(f);
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
-              </div>
-            )}
-          </div>
-          {micRecording && (
-            <button
-              type="button"
-              onClick={toggleMicRecord}
-              className="inline-flex h-9 items-center gap-1 rounded bg-rose-600 px-2.5 font-semibold text-white hover:bg-rose-500"
-            >
-              <Square className="h-3.5 w-3.5" />
-              Stop Mic
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setOverlayTab("image");
-              setShowOverlayModal(true);
-            }}
-            className="inline-flex h-9 items-center gap-1 rounded bg-indigo-600 px-2.5 font-medium text-white hover:bg-indigo-500"
-          >
-            <ImageIcon className="h-3.5 w-3.5" />
-            + Overlay
-          </button>
-          <button
-            type="button"
-            onClick={() => addQuickClip("text")}
-            className="inline-flex h-9 items-center gap-1 rounded bg-slate-800 px-2.5 hover:bg-slate-700"
-          >
-            <Type className="h-3.5 w-3.5 text-sky-400" />
-            + Text
-          </button>
-          <button
-            type="button"
-            onClick={() => addQuickClip("badge")}
-            className="inline-flex h-9 items-center gap-1 rounded bg-slate-800 px-2.5 hover:bg-slate-700"
-          >
-            + Badge
-          </button>
-          <button
-            type="button"
-            onClick={() => addShapeClip("rect")}
-            className="inline-flex h-9 items-center gap-1 rounded bg-slate-800 px-2.5 hover:bg-slate-700"
-          >
-            <Square className="h-3.5 w-3.5 text-rose-400" />
-            + Shape
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={openSplitOptions}
-            className="inline-flex h-9 items-center gap-1 rounded bg-slate-800 px-2.5 hover:bg-slate-700"
-            title="Open Split & Micro-Trim Options (or press S for quick split)"
-          >
-            <Scissors className="h-3.5 w-3.5 text-amber-400" />
-            Split
-          </button>
-          {selectedClip && (
-            <button
-              type="button"
-              onClick={() => setMobileSheetOpen(true)}
-              className="inline-flex h-9 items-center gap-1 rounded bg-blue-600/30 px-2.5 text-blue-300 ring-1 ring-blue-500 lg:hidden"
-            >
-              <Layers className="h-3.5 w-3.5" />
-              Edit Clip
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setSnapEnabled((s) => !s)}
-            className={`h-9 rounded px-2 ${
-              snapEnabled ? "bg-sky-900/60 text-sky-300" : "bg-slate-800 text-slate-400"
-            }`}
-          >
-            Snap: {snapEnabled ? "ON" : "OFF"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setPxPerSec((z) => Math.max(16, z - 8))}
-            className="h-9 rounded bg-slate-800 p-2 hover:bg-slate-700"
-          >
-            <ZoomOut className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setPxPerSec((z) => Math.min(100, z + 8))}
-            className="h-9 rounded bg-slate-800 p-2 hover:bg-slate-700"
-          >
-            <ZoomIn className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
-
       {/* Multi-track Timeline (Touch-first horizontal scroll + pinch zoom) */}
       <div
         ref={timelineScrollRef}
-        className="relative h-[280px] overflow-auto bg-slate-950"
+        className="relative h-[235px] flex-1 overflow-auto bg-slate-950"
         onTouchMove={(e) => {
           if (e.touches.length === 2) {
             const dx = e.touches[0].clientX - e.touches[1].clientX;
@@ -3434,6 +2867,563 @@ export function TimelineEditorShell({
               </div>
             );
           })}
+        </div>
+      </div>
+
+      {/* Sticky Bottom Horizontal Scrollable Icon Action Bar (Most-Used First) */}
+      <div className="sticky bottom-0 z-40 border-t border-slate-800 bg-slate-900/95 backdrop-blur">
+        {showTrackMenu && (
+          <div className="fixed bottom-16 left-3 z-50 w-56 space-y-1 rounded-xl border border-slate-700 bg-slate-900 p-2 text-xs shadow-2xl">
+            <label className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-100 hover:bg-slate-800">
+              <Music className="h-3.5 w-3.5 text-teal-400" />
+              <span>Add Music (Audio)</span>
+              <input
+                type="file"
+                accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.webm"
+                disabled={uploading}
+                className="sr-only"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  setShowTrackMenu(false);
+                  if (f) handleUploadMedia(f);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setShowTrackMenu(false);
+                toggleMicRecord();
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-100 hover:bg-slate-800"
+            >
+              {micRecording ? (
+                <Square className="h-3.5 w-3.5 text-rose-400" />
+              ) : (
+                <Mic className="h-3.5 w-3.5 text-rose-400" />
+              )}
+              <span>{micRecording ? "Stop Voiceover Mic" : "Record Voiceover (Mic)"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowTrackMenu(false);
+                addQuickClip("blur");
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-100 hover:bg-slate-800"
+            >
+              <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
+              <span>Add Blur Box</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowTrackMenu(false);
+                addQuickClip("subtitle");
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-100 hover:bg-slate-800"
+            >
+              <Type className="h-3.5 w-3.5 text-sky-400" />
+              <span>Add Subtitle</span>
+            </button>
+            <label className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-100 hover:bg-slate-800">
+              <FilePlus2 className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Import .SRT / .VTT Subtitles</span>
+              <input
+                type="file"
+                accept=".srt,.vtt,text/plain"
+                className="sr-only"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  setShowTrackMenu(false);
+                  if (f) handleImportSrt(f);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          </div>
+        )}
+
+        <div className="flex items-center gap-1.5 overflow-x-auto px-2 py-1.5 text-[10px] font-medium">
+          {/* 1. Import Video / Photo */}
+          <label className="flex min-w-[56px] shrink-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg bg-emerald-600/20 px-2 py-1.5 text-emerald-300 ring-1 ring-emerald-500/40 hover:bg-emerald-600/30">
+            <Plus className="h-4 w-4" />
+            <span>{uploading ? `${uploadProgress}%` : "Import"}</span>
+            <input
+              type="file"
+              accept="video/mp4,video/webm,video/quicktime,image/*,video/*"
+              disabled={uploading}
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handleUploadMedia(f);
+                e.target.value = "";
+              }}
+            />
+          </label>
+
+          {/* 2. Overlay PiP */}
+          <button
+            type="button"
+            onClick={() => {
+              setOverlayTab("image");
+              setShowOverlayModal(true);
+            }}
+            className="flex min-w-[56px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-indigo-600/20 px-2 py-1.5 text-indigo-300 ring-1 ring-indigo-500/40 hover:bg-indigo-600/30"
+          >
+            <ImageIcon className="h-4 w-4" />
+            <span>Overlay</span>
+          </button>
+
+          {/* 3. Split */}
+          <button
+            type="button"
+            onClick={openSplitOptions}
+            className="flex min-w-[52px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1.5 text-amber-300 hover:bg-slate-700"
+          >
+            <Scissors className="h-4 w-4" />
+            <span>Split</span>
+          </button>
+
+          {/* 4. Start Cut / End Cut / Delete Cut */}
+          <button
+            type="button"
+            onClick={markCutStart}
+            className={`flex min-w-[58px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 ${
+              cutMarkStart !== null
+                ? "bg-amber-600/30 text-amber-200 ring-1 ring-amber-400"
+                : "bg-slate-800 text-amber-300 hover:bg-slate-700"
+            }`}
+          >
+            <Scissors className="h-4 w-4" />
+            <span>
+              {cutMarkStart !== null ? `In ${cutMarkStart.toFixed(1)}s` : "Start Cut"}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={markCutEnd}
+            className={`flex min-w-[58px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 ${
+              cutMarkEnd !== null
+                ? "bg-amber-600/30 text-amber-200 ring-1 ring-amber-400"
+                : "bg-slate-800 text-amber-300 hover:bg-slate-700"
+            }`}
+          >
+            <Scissors className="h-4 w-4" />
+            <span>
+              {cutMarkEnd !== null ? `Out ${cutMarkEnd.toFixed(1)}s` : "End Cut"}
+            </span>
+          </button>
+          {cutMarkStart !== null && cutMarkEnd !== null && (
+            <button
+              type="button"
+              onClick={deleteMarkedCut}
+              className="flex min-w-[60px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-rose-600 px-2 py-1.5 text-white hover:bg-rose-500"
+            >
+              <Trash2 className="h-4 w-4" />
+              <span>Del Cut</span>
+            </button>
+          )}
+          {(cutMarkStart !== null || cutMarkEnd !== null) && (
+            <button
+              type="button"
+              onClick={() => {
+                setCutMarkStart(null);
+                setCutMarkEnd(null);
+              }}
+              className="flex min-w-[44px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1.5 text-slate-300 hover:bg-slate-700"
+            >
+              <X className="h-4 w-4" />
+              <span>Clear</span>
+            </button>
+          )}
+
+          {/* 5. Hold X to Cut */}
+          <button
+            type="button"
+            onPointerDown={startHoldTrim}
+            onPointerUp={finishHoldTrim}
+            onPointerLeave={finishHoldTrim}
+            onPointerCancel={finishHoldTrim}
+            className={`flex min-w-[58px] shrink-0 select-none flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 touch-none ${
+              holdTrimRange
+                ? "bg-rose-600 text-white ring-2 ring-rose-300"
+                : "bg-slate-800 text-amber-300 hover:bg-slate-700"
+            }`}
+          >
+            <Scissors className="h-4 w-4" />
+            <span>
+              {holdTrimRange
+                ? `${(holdTrimRange.endSec - holdTrimRange.startSec).toFixed(1)}s`
+                : "Hold Cut"}
+            </span>
+          </button>
+
+          {/* 6. Extend Overlay Left / Full / Right */}
+          {project.clips.some(
+            (c) =>
+              !(
+                (c.kind === "video" || c.kind === "image") &&
+                !c.trackId.startsWith("track-overlay")
+              )
+          ) && (
+            <div className="flex shrink-0 items-center overflow-hidden rounded-lg border border-violet-500/40 bg-violet-950/50 text-violet-200">
+              <button
+                type="button"
+                onClick={() => extendOverlayClip("left")}
+                className="flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 hover:bg-violet-700/60"
+                title="Extend overlay to extreme left (0.0s)"
+              >
+                <ArrowLeftToLine className="h-4 w-4" />
+                <span>Left</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => extendOverlayClip("both")}
+                className="flex flex-col items-center justify-center gap-0.5 border-x border-violet-500/30 px-2 py-1.5 hover:bg-violet-700/60"
+                title="Extend overlay across full main video"
+              >
+                <SlidersHorizontal className="h-4 w-4" />
+                <span>Extend</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => extendOverlayClip("right")}
+                className="flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 hover:bg-violet-700/60"
+                title="Extend overlay to extreme right (full video end)"
+              >
+                <ArrowRightToLine className="h-4 w-4" />
+                <span>Right</span>
+              </button>
+            </div>
+          )}
+
+          {/* 7. Crop & Reset Crop */}
+          <button
+            type="button"
+            onClick={() => {
+              if (cropMode) {
+                setCropMode(false);
+                return;
+              }
+              const target =
+                (selectedClip &&
+                (selectedClip.kind === "video" || selectedClip.kind === "image")
+                  ? selectedClip
+                  : activeOverlayClips.find(
+                      (c) => c.kind === "video" || c.kind === "image"
+                    )) ?? null;
+              if (!target) {
+                setStatusNote("Crop karne ke liye pehle video ya image clip select karein");
+                return;
+              }
+              setSelectedClipId(target.id);
+              setOverlayEditMode(true);
+              if (isPlaying) playerRef.current?.pause();
+              setCropMode(true);
+              setStatusNote("Ungliyon (fingers) se orange Crop box ke handles drag karke crop karein");
+            }}
+            className={`flex min-w-[52px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 ${
+              cropMode
+                ? "bg-amber-600 text-white ring-1 ring-amber-300"
+                : "bg-slate-800 text-amber-300 hover:bg-slate-700"
+            }`}
+          >
+            <Crop className="h-4 w-4" />
+            <span>{cropMode ? "Done" : "Crop"}</span>
+          </button>
+          {selectedClip &&
+            ((selectedClip.cropTop ?? 0) > 0 ||
+              (selectedClip.cropRight ?? 0) > 0 ||
+              (selectedClip.cropBottom ?? 0) > 0 ||
+              (selectedClip.cropLeft ?? 0) > 0) && (
+              <button
+                type="button"
+                onClick={() =>
+                  updateClip(selectedClip.id, {
+                    cropTop: 0,
+                    cropRight: 0,
+                    cropBottom: 0,
+                    cropLeft: 0,
+                  })
+                }
+                className="flex min-w-[52px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1.5 text-slate-300 hover:bg-slate-700"
+              >
+                <X className="h-4 w-4" />
+                <span>No Crop</span>
+              </button>
+            )}
+
+          {/* 8. Edit Clip (Properties) */}
+          {selectedClip && (
+            <button
+              type="button"
+              onClick={() => setMobileSheetOpen(true)}
+              className="flex min-w-[56px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-blue-600/30 px-2 py-1.5 text-blue-300 ring-1 ring-blue-500 lg:hidden"
+            >
+              <Layers className="h-4 w-4" />
+              <span>Edit Clip</span>
+            </button>
+          )}
+
+          {/* 9. Text / Audio-Sub-Blur / Badge / Shape */}
+          <button
+            type="button"
+            onClick={() => addQuickClip("text")}
+            className="flex min-w-[50px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1.5 text-sky-300 hover:bg-slate-700"
+          >
+            <Type className="h-4 w-4" />
+            <span>Text</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowTrackMenu((v) => !v)}
+            className={`flex min-w-[58px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 ${
+              micRecording
+                ? "animate-pulse bg-rose-600 text-white"
+                : "bg-teal-700/30 text-teal-300 ring-1 ring-teal-600/40 hover:bg-teal-700/40"
+            }`}
+          >
+            <Music className="h-4 w-4" />
+            <span>{micRecording ? "Mic..." : "Audio/Sub"}</span>
+          </button>
+          {micRecording && (
+            <button
+              type="button"
+              onClick={toggleMicRecord}
+              className="flex min-w-[56px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-rose-600 px-2 py-1.5 text-white hover:bg-rose-500"
+            >
+              <Square className="h-4 w-4" />
+              <span>Stop Mic</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => addQuickClip("badge")}
+            className="flex min-w-[50px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1.5 text-slate-200 hover:bg-slate-700"
+          >
+            <Sparkles className="h-4 w-4 text-amber-400" />
+            <span>Badge</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => addShapeClip("rect")}
+            className="flex min-w-[50px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1.5 text-rose-300 hover:bg-slate-700"
+          >
+            <Square className="h-4 w-4" />
+            <span>Shape</span>
+          </button>
+
+          {/* 10. Speakers (Main / Overlay / Music) */}
+          {(() => {
+            const mainTrack = project.tracks.find((t) => t.id === "track-video");
+            const isMainMuted = !!mainTrack?.muted;
+            const overlayTracks = project.tracks.filter((t) =>
+              t.id.startsWith("track-overlay")
+            );
+            const hasOverlayVideo = project.clips.some(
+              (c) =>
+                c.trackId.startsWith("track-overlay") && c.kind === "video"
+            );
+            const isOverlayMuted =
+              overlayTracks.length > 0 && overlayTracks.every((t) => !!t.muted);
+            const musicTrack = project.tracks.find((t) => t.id === "track-music");
+            const isMusicMuted = !!musicTrack?.muted;
+
+            return (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    commitProject((prev) => ({
+                      ...prev,
+                      tracks: prev.tracks.map((t) =>
+                        t.id === "track-video" ? { ...t, muted: !t.muted } : t
+                      ),
+                    }))
+                  }
+                  className={`flex min-w-[56px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 ${
+                    isMainMuted
+                      ? "bg-rose-900/50 text-rose-200"
+                      : "bg-emerald-900/40 text-emerald-200"
+                  }`}
+                >
+                  {isMainMuted ? (
+                    <VolumeX className="h-4 w-4" />
+                  ) : (
+                    <Volume2 className="h-4 w-4" />
+                  )}
+                  <span>Main:{isMainMuted ? "OFF" : "ON"}</span>
+                </button>
+                {(hasOverlayVideo || overlayTracks.length > 0) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      commitProject((prev) => ({
+                        ...prev,
+                        tracks: prev.tracks.map((t) =>
+                          t.id.startsWith("track-overlay")
+                            ? { ...t, muted: !isOverlayMuted }
+                            : t
+                        ),
+                      }))
+                    }
+                    className={`flex min-w-[56px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 ${
+                      isOverlayMuted
+                        ? "bg-rose-900/50 text-rose-200"
+                        : "bg-indigo-900/40 text-indigo-200"
+                    }`}
+                  >
+                    {isOverlayMuted ? (
+                      <VolumeX className="h-4 w-4" />
+                    ) : (
+                      <Volume2 className="h-4 w-4" />
+                    )}
+                    <span>Ov:{isOverlayMuted ? "OFF" : "ON"}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    commitProject((prev) => ({
+                      ...prev,
+                      tracks: prev.tracks.map((t) =>
+                        t.id === "track-music" ? { ...t, muted: !t.muted } : t
+                      ),
+                    }))
+                  }
+                  className={`flex min-w-[56px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 ${
+                    isMusicMuted
+                      ? "bg-rose-900/50 text-rose-200"
+                      : "bg-teal-900/40 text-teal-200"
+                  }`}
+                >
+                  {isMusicMuted ? (
+                    <VolumeX className="h-4 w-4" />
+                  ) : (
+                    <Volume2 className="h-4 w-4" />
+                  )}
+                  <span>Music:{isMusicMuted ? "OFF" : "ON"}</span>
+                </button>
+              </>
+            );
+          })()}
+
+          {/* 11. Handles / Snap / Zoom */}
+          <button
+            type="button"
+            onClick={() => setOverlayEditMode((v) => !v)}
+            className={`flex min-w-[56px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 ${
+              overlayEditMode
+                ? "bg-sky-900/50 text-sky-300"
+                : "bg-slate-800 text-slate-400"
+            }`}
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            <span>Handles</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSnapEnabled((s) => !s)}
+            className={`flex min-w-[50px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 ${
+              snapEnabled
+                ? "bg-sky-900/50 text-sky-300"
+                : "bg-slate-800 text-slate-400"
+            }`}
+          >
+            <Layers className="h-4 w-4" />
+            <span>Snap:{snapEnabled ? "ON" : "OFF"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPxPerSec((z) => Math.max(16, z - 8))}
+            className="flex min-w-[46px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1.5 text-slate-200 hover:bg-slate-700"
+          >
+            <ZoomOut className="h-4 w-4" />
+            <span>Zoom-</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPxPerSec((z) => Math.min(100, z + 8))}
+            className="flex min-w-[46px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1.5 text-slate-200 hover:bg-slate-700"
+          >
+            <ZoomIn className="h-4 w-4" />
+            <span>Zoom+</span>
+          </button>
+
+          {/* 12. AI Studio / New / Recent / Thumb / Shortcuts / Scene / Clear */}
+          <button
+            type="button"
+            onClick={() => setShowAiStudio(true)}
+            className="flex min-w-[56px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-violet-600/30 px-2 py-1.5 text-violet-200 ring-1 ring-violet-500/40"
+          >
+            <Sparkles className="h-4 w-4" />
+            <span>AI Studio</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowNewVideo(true)}
+            className="flex min-w-[50px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1.5 text-emerald-300 hover:bg-slate-700"
+          >
+            <FilePlus2 className="h-4 w-4" />
+            <span>New</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowRecent(true)}
+            className="flex min-w-[52px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1.5 text-sky-300 hover:bg-slate-700"
+          >
+            <Clock className="h-4 w-4" />
+            <span>Recent</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleThumbFromFrame}
+            className="flex min-w-[52px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1.5 text-emerald-300 hover:bg-slate-700"
+          >
+            <ImageIcon className="h-4 w-4" />
+            <span>Thumb</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowShortcutsModal(true)}
+            className="flex min-w-[56px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1.5 text-amber-300 hover:bg-slate-700"
+          >
+            <Keyboard className="h-4 w-4" />
+            <span>Keys</span>
+          </button>
+          <Link
+            href={`/editor/${legacyProjectId}`}
+            className="flex min-w-[50px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1.5 text-slate-300 hover:bg-slate-700"
+          >
+            <Film className="h-4 w-4" />
+            <span>Scene</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => {
+              commitProject((prev) =>
+                recomputeProjectDuration({
+                  ...prev,
+                  meta: {
+                    ...prev.meta,
+                    tickerText: "",
+                    location: "",
+                  },
+                  tracks: prev.tracks.map((t) => ({ ...t, collapsed: false })),
+                  clips: [],
+                })
+              );
+              setSelectedClipId(null);
+              seekToSec(0);
+              setStatusNote("Timeline cleared — tap Import to add video or photo");
+            }}
+            className="flex min-w-[56px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-rose-900/50 px-2 py-1.5 text-rose-200 hover:bg-rose-800/70"
+          >
+            <Trash2 className="h-4 w-4" />
+            <span>Clear All</span>
+          </button>
         </div>
       </div>
 
