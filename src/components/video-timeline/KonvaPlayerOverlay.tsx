@@ -190,19 +190,29 @@ export default function KonvaPlayerOverlay({
         touchDragRef.current = null;
         const rect = el.getBoundingClientRect();
         const { scaleX: sx, scaleY: sy } = scaleRef.current;
+        const cssK = rect.width / Math.max(1, el.offsetWidth);
         const midStageX =
-          ((e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left) / sx;
+          ((e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left) /
+          (sx * cssK);
         const midStageY =
-          ((e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top) / sy;
+          ((e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top) /
+          (sy * cssK);
 
         const currentSel = clipsRef.current.find(
           (c) => c.id === (localSelectedIdRef.current ?? selectedIdRef.current)
         );
-        let clip: TimelineClip | null =
-          currentSel && !isBaseMediaClip(currentSel) && !currentSel.locked
-            ? currentSel
-            : null;
-
+        let clip: TimelineClip | null = null;
+        if (currentSel && !isBaseMediaClip(currentSel) && !currentSel.locked) {
+          const t = currentSel.transform;
+          if (
+            midStageX >= t.x - 40 &&
+            midStageX <= t.x + t.width + 40 &&
+            midStageY >= t.y - 40 &&
+            midStageY <= t.y + t.height + 40
+          ) {
+            clip = currentSel;
+          }
+        }
         if (!clip) {
           clip = findOverlayAtStagePoint(
             clipsRef.current,
@@ -211,15 +221,7 @@ export default function KonvaPlayerOverlay({
             localSelectedIdRef.current
           );
         }
-        if (!clip) {
-          clip =
-            clipsRef.current.find(
-              (c) => !isBaseMediaClip(c) && !c.locked
-            ) ?? null;
-        }
-        if (!clip && currentSel && !currentSel.locked) {
-          clip = currentSel;
-        }
+        // Not on an overlay: let the preview container handle pinch-zoom instead.
         if (!clip || clip.locked) return;
 
         localSelectedIdRef.current = clip.id;
@@ -249,8 +251,9 @@ export default function KonvaPlayerOverlay({
       if (e.touches.length === 1) {
         const rect = el.getBoundingClientRect();
         const { scaleX: sx, scaleY: sy } = scaleRef.current;
-        const stageX = (e.touches[0].clientX - rect.left) / sx;
-        const stageY = (e.touches[0].clientY - rect.top) / sy;
+        const cssK1 = rect.width / Math.max(1, el.offsetWidth);
+        const stageX = (e.touches[0].clientX - rect.left) / (sx * cssK1);
+        const stageY = (e.touches[0].clientY - rect.top) / (sy * cssK1);
 
         const hit = findOverlayAtStagePoint(
           clipsRef.current,
@@ -344,8 +347,10 @@ export default function KonvaPlayerOverlay({
         e.preventDefault();
         e.stopPropagation();
         const { scaleX: sx, scaleY: sy } = scaleRef.current;
-        const dx = (e.touches[0].clientX - drag.startClientX) / sx;
-        const dy = (e.touches[0].clientY - drag.startClientY) / sy;
+        const cssK2 =
+          el.getBoundingClientRect().width / Math.max(1, el.offsetWidth);
+        const dx = (e.touches[0].clientX - drag.startClientX) / (sx * cssK2);
+        const dy = (e.touches[0].clientY - drag.startClientY) / (sy * cssK2);
         if (Math.hypot(dx, dy) > 2) {
           drag.moved = true;
         }

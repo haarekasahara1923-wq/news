@@ -15,6 +15,8 @@ import {
   ArrowLeft,
   ArrowLeftToLine,
   ArrowRightToLine,
+  AudioLines,
+  Gauge,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -253,6 +255,77 @@ export function TimelineEditorShell({
   const [desktopInspectorOpen, setDesktopInspectorOpen] = useState(true);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [showTrackMenu, setShowTrackMenu] = useState(false);
+  const [previewZoom, setPreviewZoom] = useState(1);
+  const [previewPan, setPreviewPan] = useState({ x: 0, y: 0 });
+  const previewZoomRef = useRef(1);
+  const insertAtSecRef = useRef<number | null>(null);
+  const insertInputRef = useRef<HTMLInputElement | null>(null);
+  const [showSpeedSheet, setShowSpeedSheet] = useState(false);
+  const [speedDraft, setSpeedDraft] = useState<number | null>(null);
+
+  // Two-finger pinch zoom/pan on the preview only; page itself stays locked.
+  useEffect(() => {
+    const el = playerStageRef.current;
+    if (!el) return;
+    let active = false;
+    let lastDist = 0;
+    let lastX = 0;
+    let lastY = 0;
+    const lock = (on: boolean) => {
+      document.body.style.overflow = on ? "hidden" : "";
+      document.documentElement.style.overflow = on ? "hidden" : "";
+    };
+    const dist = (e: TouchEvent) =>
+      Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      active = true;
+      lastDist = dist(e);
+      lastX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      lastY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      e.preventDefault();
+      lock(true);
+    };
+    const onMove = (e: TouchEvent) => {
+      if (!active || e.touches.length !== 2 || lastDist <= 0) return;
+      e.preventDefault();
+      const d = dist(e);
+      const nz = Math.min(4, Math.max(1, (previewZoomRef.current * d) / lastDist));
+      previewZoomRef.current = nz;
+      setPreviewZoom(nz);
+      const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      const my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      const limX = ((nz - 1) * el.clientWidth) / 2;
+      const limY = ((nz - 1) * el.clientHeight) / 2;
+      setPreviewPan((p) => ({
+        x: Math.max(-limX, Math.min(limX, p.x + mx - lastX)),
+        y: Math.max(-limY, Math.min(limY, p.y + my - lastY)),
+      }));
+      lastDist = d;
+      lastX = mx;
+      lastY = my;
+    };
+    const onEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        active = false;
+        lock(false);
+      }
+    };
+    el.addEventListener("touchstart", onStart, { passive: false });
+    el.addEventListener("touchmove", onMove, { passive: false });
+    el.addEventListener("touchend", onEnd);
+    el.addEventListener("touchcancel", onEnd);
+    return () => {
+      lock(false);
+      el.removeEventListener("touchstart", onStart);
+      el.removeEventListener("touchmove", onMove);
+      el.removeEventListener("touchend", onEnd);
+      el.removeEventListener("touchcancel", onEnd);
+    };
+  }, [loading]);
   const [showAiStudio, setShowAiStudio] = useState(false);
   const [showSplitModal, setShowSplitModal] = useState(false);
   const [splitTimeInput, setSplitTimeInput] = useState<number>(0);
@@ -1261,7 +1334,7 @@ export function TimelineEditorShell({
     finishHoldTrim,
   ]);
 
-  const handleUploadMedia = async (file: File) => {
+  const handleUploadMedia = async (file: File, insertAtSec?: number) => {
     const cur = projectRef.current;
     if (!cur) return;
     setUploading(true);
@@ -1296,10 +1369,14 @@ export function TimelineEditorShell({
       const id = `clip-${Date.now().toString(36)}`;
 
       const trackClips = cur.clips.filter((c) => c.trackId === trackId);
-      const nextStart = trackClips.reduce(
-        (acc, c) => Math.max(acc, c.startSec + c.durationSec),
-        0
-      );
+      const insertAt =
+        !isAudio && typeof insertAtSec === "number" ? insertAtSec : null;
+      const nextStart =
+        insertAt ??
+        trackClips.reduce(
+          (acc, c) => Math.max(acc, c.startSec + c.durationSec),
+          0
+        );
 
       const newClip: TimelineClip = {
         id,
@@ -1353,7 +1430,22 @@ export function TimelineEditorShell({
           tracks: prev.tracks.map((t) =>
             t.id === trackId ? { ...t, collapsed: false, muted: false } : t
           ),
-          clips: [...prev.clips, newClip],
+          clips:
+            insertAt !== null
+              ? [
+                  ...prev.clips.map((c) =>
+                    c.trackId === trackId && c.startSec >= insertAt - 0.01
+                      ? {
+                          ...c,
+                          startSec: Number(
+                            (c.startSec + newClip.durationSec).toFixed(2)
+                          ),
+                        }
+                      : c
+                  ),
+                  newClip,
+                ]
+              : [...prev.clips, newClip],
         })
       );
       setSelectedClipId(id);
@@ -1931,6 +2023,77 @@ export function TimelineEditorShell({
     );
   }
 
+  const applySpeed = (clipId: string, nextSpeed: number) => {
+    const speed = Math.min(4, Math.max(0.25, Number(nextSpeed.toFixed(2))));
+    commitProject((prev) => {
+      const target = prev.clips.find((c) => c.id === clipId);
+      if (!target) return prev;
+      const newDur = durationAfterSpeedChange(
+        target.durationSec,
+        target.speed,
+        speed
+      );
+      const delta = newDur - target.durationSec;
+      const end = target.startSec + target.durationSec;
+      return recomputeProjectDuration({
+        ...prev,
+        clips: prev.clips.map((c) => {
+          if (c.id === clipId) return { ...c, speed, durationSec: newDur };
+          if (c.trackId === target.trackId && c.startSec >= end - 0.01) {
+            return {
+              ...c,
+              startSec: Number(Math.max(0, c.startSec + delta).toFixed(2)),
+            };
+          }
+          return c;
+        }),
+      });
+    });
+    setSpeedDraft(null);
+    setStatusNote(`Speed ${speed}x set`);
+  };
+
+  const extractAudioFromClip = (src: TimelineClip | null) => {
+    if (!src || src.kind !== "video" || !src.sourceUrl) {
+      setStatusNote("Timeline par pehle koi video clip select karein");
+      return;
+    }
+    const audioId = `audio-${Date.now().toString(36)}`;
+    const audioClip: TimelineClip = {
+      ...src,
+      id: audioId,
+      trackId: "track-music",
+      kind: "audio",
+      name: `Audio: ${src.name}`.slice(0, 28),
+      proxyUrl: src.sourceUrl,
+      volume: 1,
+      fadeInSec: 0,
+      fadeOutSec: 0,
+      autoDucking: false,
+      transitionIn: "none",
+      transitionOut: "none",
+      keyframes: [],
+      locked: false,
+      hidden: false,
+    };
+    commitProject((prev) =>
+      recomputeProjectDuration({
+        ...prev,
+        tracks: prev.tracks.map((t) =>
+          t.id === "track-music" ? { ...t, collapsed: false, muted: false } : t
+        ),
+        clips: [
+          ...prev.clips.map((c) => (c.id === src.id ? { ...c, volume: 0 } : c)),
+          audioClip,
+        ],
+      })
+    );
+    setSelectedClipId(audioId);
+    setStatusNote(
+      "Audio extract ho gaya (Music track). Original video mute hai — ab Speed/Volume alag badal sakte hain"
+    );
+  };
+
   const toggleMicRecord = async () => {
     if (micRecording) {
       mediaRecorderRef.current?.stop();
@@ -2033,6 +2196,10 @@ export function TimelineEditorShell({
   const previewScale = previewMaxH / dims.height;
   const previewW = Math.round(dims.width * previewScale);
   const previewH = Math.round(dims.height * previewScale);
+  const panLimX = ((previewZoom - 1) * previewW) / 2;
+  const panLimY = ((previewZoom - 1) * previewH) / 2;
+  const panX = Math.max(-panLimX, Math.min(panLimX, previewPan.x));
+  const panY = Math.max(-panLimY, Math.min(panLimY, previewPan.y));
 
   const trackHiddenMap = new Map(project.tracks.map((t) => [t.id, t.hidden]));
   const activeOverlayClips = project.clips
@@ -2203,6 +2370,27 @@ export function TimelineEditorShell({
             className="relative overflow-hidden rounded-lg shadow-2xl ring-1 ring-slate-800 touch-none overscroll-none"
             style={{ width: previewW, height: previewH, touchAction: "none" }}
           >
+            {previewZoom > 1.02 && (
+              <button
+                type="button"
+                onClick={() => {
+                  previewZoomRef.current = 1;
+                  setPreviewZoom(1);
+                  setPreviewPan({ x: 0, y: 0 });
+                }}
+                className="absolute left-2 top-2 z-30 rounded-full bg-black/70 px-2.5 py-1 text-[10px] font-semibold text-white ring-1 ring-white/25"
+              >
+                {previewZoom.toFixed(1)}x • Reset
+              </button>
+            )}
+            <div
+              style={{
+                width: "100%",
+                height: "100%",
+                transform: `translate(${panX}px, ${panY}px) scale(${previewZoom})`,
+                transformOrigin: "center center",
+              }}
+            >
             {project.clips.length === 0 ? (
               <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-slate-900/90 p-3 text-center">
                 <label
@@ -2311,6 +2499,7 @@ export function TimelineEditorShell({
                   )}
               </>
             )}
+            </div>
           </div>
 
           {/* Slim Transport Row */}
@@ -2578,7 +2767,7 @@ export function TimelineEditorShell({
                     )}
                     <span className="truncate">{track.name}</span>
                   </button>
-                  <div className="flex items-center gap-1">
+                  <div className="hidden items-center gap-1">
                     {(track.type === "video" ||
                       track.type === "overlay" ||
                       track.type === "audio-voice" ||
@@ -2861,6 +3050,40 @@ export function TimelineEditorShell({
                         </div>
                       );
                     })}
+                  {!track.collapsed &&
+                    track.id === "track-video" &&
+                    (() => {
+                      const lastEnd = trackClips.reduce(
+                        (acc, c) => Math.max(acc, c.startSec + c.durationSec),
+                        0
+                      );
+                      return trackClips.map((clip) => {
+                        const end = clip.startSec + clip.durationSec;
+                        const isLast = end >= lastEnd - 0.01;
+                        return (
+                          <button
+                            key={`ins-${clip.id}`}
+                            type="button"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (uploading) return;
+                              insertAtSecRef.current = Number(end.toFixed(2));
+                              insertInputRef.current?.click();
+                            }}
+                            style={{
+                              left: isLast
+                                ? end * pxPerSec + 8
+                                : end * pxPerSec - 14,
+                            }}
+                            className="absolute top-1/2 z-20 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-white text-slate-900 shadow-lg ring-2 ring-slate-900 hover:bg-emerald-300"
+                            title="Yahan video / photo add karein"
+                          >
+                            <Plus className="h-4 w-4" />
+                          </button>
+                        );
+                      });
+                    })()}
                 </div>
               </div>
             );
@@ -2870,6 +3093,94 @@ export function TimelineEditorShell({
 
       {/* Sticky Bottom Horizontal Scrollable Icon Action Bar (Most-Used First) */}
       <div className="sticky bottom-0 z-40 border-t border-slate-800 bg-slate-900/95 backdrop-blur">
+        <input
+          ref={insertInputRef}
+          type="file"
+          accept="video/mp4,video/webm,video/quicktime,image/*,video/*"
+          className="sr-only"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            const at = insertAtSecRef.current;
+            insertAtSecRef.current = null;
+            if (f) handleUploadMedia(f, at ?? undefined);
+            e.target.value = "";
+          }}
+        />
+        {showSpeedSheet && (
+          <>
+            <div
+              className="fixed inset-0 z-40"
+              onClick={() => setShowSpeedSheet(false)}
+            />
+            <div className="absolute bottom-full left-0 right-0 z-50 space-y-2 border-t border-slate-700 bg-slate-900 p-3 text-xs shadow-2xl">
+              {selectedClip &&
+              (selectedClip.kind === "video" || selectedClip.kind === "audio") ? (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-200">
+                      Speed • {selectedClip.name} •{" "}
+                      {(speedDraft ?? selectedClip.speed).toFixed(2)}x
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowSpeedSheet(false)}
+                      className="rounded bg-slate-800 px-2 py-1 text-slate-300"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.25}
+                    max={4}
+                    step={0.05}
+                    value={speedDraft ?? selectedClip.speed}
+                    onChange={(e) => setSpeedDraft(Number(e.target.value))}
+                    onPointerUp={() => {
+                      if (speedDraft !== null) applySpeed(selectedClip.id, speedDraft);
+                    }}
+                    onTouchEnd={() => {
+                      if (speedDraft !== null) applySpeed(selectedClip.id, speedDraft);
+                    }}
+                    onKeyUp={() => {
+                      if (speedDraft !== null) applySpeed(selectedClip.id, speedDraft);
+                    }}
+                    className="w-full"
+                  />
+                  <div className="flex gap-1.5 overflow-x-auto">
+                    {[0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4].map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => applySpeed(selectedClip.id, v)}
+                        className={`shrink-0 rounded-full px-3 py-1.5 font-semibold ${
+                          Math.abs(selectedClip.speed - v) < 0.01
+                            ? "bg-sky-600 text-white"
+                            : "bg-slate-800 text-slate-200"
+                        }`}
+                      >
+                        {v === 1 ? "Normal" : `${v}x`}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-300">
+                    Timeline par video ya music clip select karein, phir Speed badlein
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowSpeedSheet(false)}
+                    className="rounded bg-slate-800 px-2 py-1 text-slate-300"
+                  >
+                    Close
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        )}
         {showTrackMenu && (
           <div className="fixed bottom-16 left-3 z-50 w-56 space-y-1 rounded-xl border border-slate-700 bg-slate-900 p-2 text-xs shadow-2xl">
             <label className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-slate-100 hover:bg-slate-800">
@@ -3002,6 +3313,32 @@ export function TimelineEditorShell({
               <span>Delete</span>
             </button>
           )}
+
+          {/* 4b. Speed */}
+          <button
+            type="button"
+            onClick={() => setShowSpeedSheet((v) => !v)}
+            className={`flex min-w-[52px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 ${
+              showSpeedSheet
+                ? "bg-sky-600/40 text-sky-100 ring-1 ring-sky-400"
+                : "bg-slate-800 text-sky-300 hover:bg-slate-700"
+            }`}
+            title="Video / music speed"
+          >
+            <Gauge className="h-4 w-4" />
+            <span>Speed</span>
+          </button>
+
+          {/* 4c. Extract Audio from selected video */}
+          <button
+            type="button"
+            onClick={() => extractAudioFromClip(selectedClip ?? null)}
+            className="flex min-w-[56px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-teal-700/30 px-2 py-1.5 text-teal-200 ring-1 ring-teal-600/40 hover:bg-teal-700/40"
+            title="Extract music/audio from selected video"
+          >
+            <AudioLines className="h-4 w-4" />
+            <span>Extract</span>
+          </button>
 
           {/* 5. Clear All (Near Front) */}
           <button
