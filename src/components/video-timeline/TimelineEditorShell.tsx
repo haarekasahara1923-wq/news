@@ -260,6 +260,8 @@ export function TimelineEditorShell({
   const previewZoomRef = useRef(1);
   const insertAtSecRef = useRef<number | null>(null);
   const insertInputRef = useRef<HTMLInputElement | null>(null);
+  const trackAddInputRef = useRef<HTMLInputElement | null>(null);
+  const trackAddTargetRef = useRef<string | null>(null);
   const [showSpeedSheet, setShowSpeedSheet] = useState(false);
   const [speedDraft, setSpeedDraft] = useState<number | null>(null);
 
@@ -1334,7 +1336,11 @@ export function TimelineEditorShell({
     finishHoldTrim,
   ]);
 
-  const handleUploadMedia = async (file: File, insertAtSec?: number) => {
+  const handleUploadMedia = async (
+    file: File,
+    insertAtSec?: number,
+    forceTrackId?: string
+  ) => {
     const cur = projectRef.current;
     if (!cur) return;
     setUploading(true);
@@ -1365,7 +1371,15 @@ export function TimelineEditorShell({
       }
       const dims = getVideoDimensions(cur.meta.ratio);
       const isAudio = res.kind === "audio";
-      const trackId = isAudio ? "track-music" : "track-video";
+      if (forceTrackId && !isAudio) {
+        throw new Error("Is track par sirf audio file import hoti hai");
+      }
+      const trackId =
+        forceTrackId && isAudio
+          ? forceTrackId
+          : isAudio
+            ? "track-music"
+            : "track-video";
       const id = `clip-${Date.now().toString(36)}`;
 
       const trackClips = cur.clips.filter((c) => c.trackId === trackId);
@@ -2613,7 +2627,7 @@ export function TimelineEditorShell({
       {/* Multi-track Timeline (Touch-first horizontal scroll + pinch zoom) */}
       <div
         ref={timelineScrollRef}
-        className="relative h-[235px] flex-1 overflow-auto bg-slate-950"
+        className="relative h-[190px] flex-1 overflow-auto bg-slate-950"
         onTouchMove={(e) => {
           if (e.touches.length === 2) {
             const dx = e.touches[0].clientX - e.touches[1].clientX;
@@ -2741,7 +2755,7 @@ export function TimelineEditorShell({
               <div
                 key={track.id}
                 className={`flex border-b border-slate-800/70 ${
-                  track.collapsed ? "h-8" : "h-11"
+                  track.collapsed ? "h-6" : "h-9"
                 }`}
               >
                 {/* Track Header */}
@@ -3084,6 +3098,39 @@ export function TimelineEditorShell({
                         );
                       });
                     })()}
+                  {!track.collapsed &&
+                    (track.id.startsWith("track-overlay") ||
+                      track.id === "track-music" ||
+                      track.id === "track-voice") && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (uploading) return;
+                          const input = trackAddInputRef.current;
+                          if (!input) return;
+                          trackAddTargetRef.current = track.id;
+                          input.accept = track.id.startsWith("track-overlay")
+                            ? "image/*,video/*"
+                            : "audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.webm";
+                          input.click();
+                        }}
+                        style={{
+                          left:
+                            trackClips.reduce(
+                              (acc, c) => Math.max(acc, c.startSec + c.durationSec),
+                              0
+                            ) *
+                              pxPerSec +
+                            8,
+                        }}
+                        className="absolute top-1/2 z-20 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full bg-white text-slate-900 shadow-lg ring-2 ring-slate-900 hover:bg-emerald-300"
+                        title="Gallery se import karein"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                 </div>
               </div>
             );
@@ -3093,6 +3140,87 @@ export function TimelineEditorShell({
 
       {/* Sticky Bottom Horizontal Scrollable Icon Action Bar (Most-Used First) */}
       <div className="sticky bottom-0 z-40 border-t border-slate-800 bg-slate-900/95 backdrop-blur">
+        <input
+          ref={trackAddInputRef}
+          type="file"
+          className="sr-only"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            const target = trackAddTargetRef.current;
+            trackAddTargetRef.current = null;
+            e.target.value = "";
+            if (!f || !target) return;
+            if (target.startsWith("track-overlay")) handleOverlayFileUpload(f);
+            else handleUploadMedia(f, undefined, target);
+          }}
+        />
+        {selectedClip && !selectedClip.locked && !showSpeedSheet && (
+          <div className="absolute bottom-full left-0 right-0 z-30 flex items-center justify-center gap-1.5 border-t border-slate-700 bg-slate-900/95 px-2 py-1 text-[10px] font-semibold">
+            {(() => {
+              const c = selectedClip;
+              const cEnd = c.startSec + c.durationSec;
+              const inside =
+                currentSec > c.startSec + 0.15 && currentSec < cEnd - 0.15;
+              return (
+                <>
+                  <button
+                    type="button"
+                    disabled={!inside}
+                    onClick={() => {
+                      commitProject((prev) =>
+                        cutRangeFromClip(prev, c.id, c.startSec, currentSec)
+                      );
+                      seekToSec(c.startSec);
+                      setStatusNote("Red line se pehle ka hissa delete hua");
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full bg-rose-600/80 px-2.5 py-1 text-white disabled:opacity-35"
+                    title="Delete only the part before the red line"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    ◀ Red line se pehle
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      commitProject((prev) => deleteClip(prev, c.id, true));
+                      setSelectedClipId(null);
+                      setStatusNote(`Deleted "${c.name}"`);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full bg-rose-700 px-2.5 py-1 text-white"
+                    title="Delete this selected segment only"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Ye segment
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!inside}
+                    onClick={() => {
+                      commitProject((prev) =>
+                        cutRangeFromClip(prev, c.id, currentSec, cEnd)
+                      );
+                      seekToSec(currentSec);
+                      setStatusNote("Red line ke baad ka hissa delete hua");
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full bg-rose-600/80 px-2.5 py-1 text-white disabled:opacity-35"
+                    title="Delete only the part after the red line"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Red line ke baad ▶
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedClipId(null)}
+                    className="rounded-full bg-slate-800 p-1 text-slate-300"
+                    title="Deselect"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </>
+              );
+            })()}
+          </div>
+        )}
         <input
           ref={insertInputRef}
           type="file"
@@ -3295,24 +3423,6 @@ export function TimelineEditorShell({
             <Scissors className="h-4 w-4" />
             <span>Split</span>
           </button>
-
-          {/* 4. 1-Tap Delete Selected Clip */}
-          {selectedClip && !selectedClip.locked && (
-            <button
-              type="button"
-              onClick={() => {
-                const targetId = selectedClip.id;
-                commitProject((prev) => deleteClip(prev, targetId, true));
-                setSelectedClipId(null);
-                setStatusNote(`Deleted "${selectedClip.name}"`);
-              }}
-              className="flex min-w-[52px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-rose-600/25 px-2 py-1.5 text-rose-200 ring-1 ring-rose-500/40 hover:bg-rose-600/40"
-              title="Delete selected clip"
-            >
-              <Trash2 className="h-4 w-4" />
-              <span>Delete</span>
-            </button>
-          )}
 
           {/* 4b. Speed */}
           <button
