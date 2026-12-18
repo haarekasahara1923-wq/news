@@ -485,8 +485,12 @@ export default function KonvaPlayerOverlay({
                   !clip.locked &&
                   !isBase
                 }
-                stroke="rgba(0,0,0,0)"
-                strokeWidth={0}
+                stroke={
+                  isSel && !isBase && !isCroppingMedia
+                    ? "#FACC15"
+                    : "rgba(0,0,0,0)"
+                }
+                strokeWidth={isSel && !isBase && !isCroppingMedia ? 2 : 0}
                 fill="rgba(0,0,0,0)"
                 hitStrokeWidth={24}
                 onMouseEnter={() =>
