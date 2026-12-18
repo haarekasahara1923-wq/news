@@ -1527,7 +1527,12 @@ export function TimelineEditorShell({
       focalPoint: { x: 0.5, y: 0.5 },
       transform: {
         x: 64,
-        y: kind === "badge" ? 72 : Math.round(dims.height * 0.45),
+        y:
+          kind === "badge"
+            ? 72
+            : kind === "subtitle"
+              ? Math.round(dims.height * 0.72)
+              : Math.round(dims.height * 0.45),
         width: kind === "blur" ? 260 : dims.width - 128,
         height: kind === "blur" ? 200 : kind === "badge" ? 54 : 120,
         scale: 1,
@@ -1537,14 +1542,7 @@ export function TimelineEditorShell({
       keyframes: [],
       transitionIn: "none",
       transitionOut: "none",
-      text:
-        kind === "badge"
-          ? "ब्रेकिंग न्यूज़"
-          : kind === "subtitle"
-          ? "यहाँ सबटाइटल लिखें"
-          : kind === "text"
-          ? "यहाँ टेक्स्ट लिखें"
-          : "",
+      text: kind === "badge" ? "ब्रेकिंग न्यूज़" : "",
       fontFamily: "Noto Sans Devanagari",
       fontSize: kind === "badge" ? 24 : 38,
       fill: "#FFFFFF",
@@ -3257,6 +3255,12 @@ export function TimelineEditorShell({
                 value={
                   project.clips.find((c) => c.id === typingClipId)?.text ?? ""
                 }
+                onFocus={(e) => {
+                  const v = e.target.value;
+                  if (v === "यहाँ टेक्स्ट लिखें" || v === "यहाँ सबटाइटल लिखें") {
+                    updateClip(typingClipId, { text: "" });
+                  }
+                }}
                 onChange={(e) =>
                   updateClip(typingClipId, { text: e.target.value })
                 }
@@ -3928,7 +3932,7 @@ export function TimelineEditorShell({
             </button>
           )}
 
-          {/* 9. Text / Audio-Sub-Blur / Badge / Shape */}
+          {/* 9. Text / Subtitle / Audio-Sub-Blur / Badge / Shape */}
           <button
             type="button"
             onClick={() => addQuickClip("text")}
@@ -3936,6 +3940,14 @@ export function TimelineEditorShell({
           >
             <Type className="h-4 w-4" />
             <span>Text</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => addQuickClip("subtitle")}
+            className="flex min-w-[56px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1.5 text-amber-300 hover:bg-slate-700"
+          >
+            <Languages className="h-4 w-4" />
+            <span>Subtitle</span>
           </button>
           <button
             type="button"

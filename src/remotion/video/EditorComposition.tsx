@@ -737,9 +737,7 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
     (c) => c.kind === "badge" || c.kind === "text" || c.kind === "shape"
   );
   const blurClips = visibleClips.filter((c) => c.kind === "blur");
-  const subtitleClips = project.meta.burnInSubtitles
-    ? visibleClips.filter((c) => c.kind === "subtitle")
-    : [];
+  const subtitleClips = visibleClips.filter((c) => c.kind === "subtitle");
   const audioClips = visibleClips.filter((c) => c.kind === "audio");
 
   const activeVoice = audioClips.some(
@@ -750,7 +748,7 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
       currentSec <= c.startSec + c.durationSec
   );
 
-  const activeSub = subtitleClips.find(
+  const activeSubs = subtitleClips.filter(
     (s) =>
       frame >= Math.round(s.startSec * fps) &&
       frame < Math.round((s.startSec + s.durationSec) * fps)
@@ -873,44 +871,63 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
         ))}
 
         {/* Burned-in Subtitles */}
-        {activeSub && (
-          <div
-            style={{
-              position: "absolute",
-              left: Math.round(activeSub.transform?.width ? activeSub.transform.x : 48),
-              top: Math.round(activeSub.transform?.width ? activeSub.transform.y : height - 180),
-              width: Math.round(activeSub.transform?.width || width - 96),
-              minHeight: Math.round(activeSub.transform?.height || 64),
-              backgroundColor:
-                !activeSub.bgColor || activeSub.bgColor === "transparent"
-                  ? "transparent"
-                  : activeSub.bgColor,
-              borderRadius:
-                activeSub.bgColor && activeSub.bgColor !== "transparent" ? 10 : 0,
-              padding:
-                activeSub.bgColor && activeSub.bgColor !== "transparent"
-                  ? "10px 18px"
-                  : 0,
-              textAlign: activeSub.align || "center",
-              transform: `scale(${activeSub.transform?.scale ?? 1}) rotate(${activeSub.transform?.rotation ?? 0}deg)`,
-            }}
-          >
-            <MatraSafeText
-              text={activeSub.text}
-              baseFontSize={activeSub.fontSize || 32}
-              color={activeSub.fill || "#FFFFFF"}
-              fontWeight={activeSub.fontWeight ? Number(activeSub.fontWeight) : 700}
-              textAlign={activeSub.align || "center"}
-              maxLines={2}
+        {activeSubs.map((activeSub) =>
+          activeSub.text ? (
+            <div
+              key={activeSub.id}
               style={{
-                fontFamily: `"${activeSub.fontFamily || "Noto Sans Devanagari"}", "Noto Sans Devanagari", sans-serif`,
-                fontStyle: activeSub.fontStyle === "italic" ? "italic" : "normal",
-                textDecoration:
-                  activeSub.textDecoration === "underline" ? "underline" : "none",
-                ...textEffectStyle(activeSub.textEffect, activeSub.fill || "#FFFFFF"),
+                position: "absolute",
+                left: Math.round(
+                  activeSub.transform?.width ? activeSub.transform.x : 48
+                ),
+                top: Math.round(
+                  activeSub.transform?.width
+                    ? activeSub.transform.y
+                    : height - 180
+                ),
+                width: Math.round(activeSub.transform?.width || width - 96),
+                minHeight: Math.round(activeSub.transform?.height || 64),
+                backgroundColor:
+                  !activeSub.bgColor || activeSub.bgColor === "transparent"
+                    ? "transparent"
+                    : activeSub.bgColor,
+                borderRadius:
+                  activeSub.bgColor && activeSub.bgColor !== "transparent"
+                    ? 10
+                    : 0,
+                padding:
+                  activeSub.bgColor && activeSub.bgColor !== "transparent"
+                    ? "10px 18px"
+                    : 0,
+                textAlign: activeSub.align || "center",
+                transform: `scale(${activeSub.transform?.scale ?? 1}) rotate(${activeSub.transform?.rotation ?? 0}deg)`,
               }}
-            />
-          </div>
+            >
+              <MatraSafeText
+                text={activeSub.text}
+                baseFontSize={activeSub.fontSize || 32}
+                color={activeSub.fill || "#FFFFFF"}
+                fontWeight={
+                  activeSub.fontWeight ? Number(activeSub.fontWeight) : 700
+                }
+                textAlign={activeSub.align || "center"}
+                maxLines={3}
+                style={{
+                  fontFamily: `"${activeSub.fontFamily || "Noto Sans Devanagari"}", "Noto Sans Devanagari", sans-serif`,
+                  fontStyle:
+                    activeSub.fontStyle === "italic" ? "italic" : "normal",
+                  textDecoration:
+                    activeSub.textDecoration === "underline"
+                      ? "underline"
+                      : "none",
+                  ...textEffectStyle(
+                    activeSub.textEffect,
+                    activeSub.fill || "#FFFFFF"
+                  ),
+                }}
+              />
+            </div>
+          ) : null
         )}
 
         {/* News Ticker Strip */}

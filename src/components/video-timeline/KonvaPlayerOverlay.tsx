@@ -141,22 +141,14 @@ export default function KonvaPlayerOverlay({
     const tr = trRef.current;
     const stage = stageRef.current;
     if (!tr || !stage) return;
-    if (!selectedClipId) {
+    if (!selectedClipId || !isCroppingMedia) {
       tr.nodes([]);
       tr.getLayer()?.batchDraw();
       return;
     }
-    if (isCroppingMedia) {
-      const cropNode = stage.findOne("#crop-handle-box");
-      if (cropNode) {
-        tr.nodes([cropNode]);
-        tr.getLayer()?.batchDraw();
-        return;
-      }
-    }
-    const node = stage.findOne(`#ov-${selectedClipId}`);
-    if (node) {
-      tr.nodes([node]);
+    const cropNode = stage.findOne("#crop-handle-box");
+    if (cropNode) {
+      tr.nodes([cropNode]);
       tr.getLayer()?.batchDraw();
     } else {
       tr.nodes([]);
@@ -493,17 +485,10 @@ export default function KonvaPlayerOverlay({
                   !clip.locked &&
                   !isBase
                 }
-                stroke={
-                  isSel
-                    ? "#38BDF8"
-                    : isBase
-                    ? "rgba(0,0,0,0)"
-                    : "rgba(255,255,255,0.22)"
-                }
-                strokeWidth={isSel ? 3 : 1}
-                dash={isSel || isBase ? undefined : [6, 4]}
-                fill={isBase ? "rgba(0,0,0,0)" : "rgba(56, 189, 248, 0.04)"}
-                hitStrokeWidth={20}
+                stroke="rgba(0,0,0,0)"
+                strokeWidth={0}
+                fill="rgba(0,0,0,0)"
+                hitStrokeWidth={24}
                 onMouseEnter={() =>
                   setCursor(isSel || !isBase ? "move" : "pointer")
                 }
@@ -603,22 +588,24 @@ export default function KonvaPlayerOverlay({
             />
           )}
 
-          <Transformer
-            ref={trRef}
-            rotateEnabled={!isCroppingMedia}
-            keepRatio={false}
-            anchorSize={isCroppingMedia ? 24 : 18}
-            anchorCornerRadius={isCroppingMedia ? 12 : 9}
-            padding={6}
-            anchorStroke={isCroppingMedia ? "#F59E0B" : "#38BDF8"}
-            anchorFill="#FFFFFF"
-            borderStroke={isCroppingMedia ? "#F59E0B" : "#38BDF8"}
-            borderStrokeWidth={2}
-            boundBoxFunc={(oldBox, newBox) => {
-              if (newBox.width < 24 || newBox.height < 18) return oldBox;
-              return newBox;
-            }}
-          />
+          {isCroppingMedia && (
+            <Transformer
+              ref={trRef}
+              rotateEnabled={false}
+              keepRatio={false}
+              anchorSize={24}
+              anchorCornerRadius={12}
+              padding={6}
+              anchorStroke="#F59E0B"
+              anchorFill="#FFFFFF"
+              borderStroke="#F59E0B"
+              borderStrokeWidth={2}
+              boundBoxFunc={(oldBox, newBox) => {
+                if (newBox.width < 24 || newBox.height < 18) return oldBox;
+                return newBox;
+              }}
+            />
+          )}
         </Layer>
       </Stage>
     </div>
