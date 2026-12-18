@@ -266,6 +266,9 @@ export function TimelineEditorShell({
   const [speedDraft, setSpeedDraft] = useState<number | null>(null);
   const [overlayExtendClipId, setOverlayExtendClipId] = useState<string | null>(null);
   const lastOverlayTapRef = useRef<{ clipId: string; time: number } | null>(null);
+  const [typingClipId, setTypingClipId] = useState<string | null>(null);
+  const [showTextStyleClipId, setShowTextStyleClipId] = useState<string | null>(null);
+  const typingInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [showAiStudio, setShowAiStudio] = useState(false);
   const [showSplitModal, setShowSplitModal] = useState(false);
@@ -1575,10 +1578,14 @@ export function TimelineEditorShell({
     setSelectedClipId(id);
     setDesktopInspectorOpen(true);
     if (kind === "text" || kind === "subtitle" || kind === "badge") {
+      setOverlayExtendClipId(null);
+      setShowTextStyleClipId(null);
+      setTypingClipId(id);
       setTextFocusTick((t) => t + 1);
-      if (typeof window !== "undefined" && window.innerWidth < 1024) {
-        setMobileSheetOpen(true);
-      }
+      window.setTimeout(() => {
+        typingInputRef.current?.focus();
+        typingInputRef.current?.select();
+      }, 40);
     }
     setTimeout(() => {
       timelineScrollRef.current?.scrollTo({
@@ -1587,7 +1594,7 @@ export function TimelineEditorShell({
         behavior: "smooth",
       });
     }, 60);
-    setStatusNote(`Added ${newClip.name} at ${currentSec.toFixed(1)}s — type text in Inspector`);
+    setStatusNote(`Added ${newClip.name} — type below`);
   };
 
   useEffect(() => {
@@ -2224,6 +2231,7 @@ export function TimelineEditorShell({
     .filter(
       (c) =>
         (c.kind === "text" ||
+          c.kind === "subtitle" ||
           c.kind === "badge" ||
           c.kind === "shape" ||
           c.kind === "blur" ||
@@ -2492,9 +2500,24 @@ export function TimelineEditorShell({
                     onUpdateClipTransform={(id, t) => {
                       const target = project.clips.find((c) => c.id === id);
                       if (!target) return;
-                      updateClip(id, {
+                      const patch: Partial<TimelineClip> = {
                         transform: { ...target.transform, ...t },
-                      });
+                      };
+                      if (
+                        (target.kind === "text" ||
+                          target.kind === "subtitle" ||
+                          target.kind === "badge") &&
+                        typeof t.height === "number" &&
+                        target.transform.height > 0 &&
+                        Math.abs(t.height - target.transform.height) > 2
+                      ) {
+                        const ratio = t.height / Math.max(24, target.transform.height);
+                        patch.fontSize = Math.max(
+                          14,
+                          Math.min(180, Math.round((target.fontSize || 36) * ratio))
+                        );
+                      }
+                      updateClip(id, patch);
                     }}
                     onUpdateClipCrop={(id, crop) => updateClip(id, crop)}
                   />
@@ -2910,8 +2933,13 @@ export function TimelineEditorShell({
                       const isOverlayTimelineClip =
                         clip.trackId.startsWith("track-overlay") ||
                         clip.kind === "text" ||
+                        clip.kind === "subtitle" ||
                         clip.kind === "badge" ||
                         clip.kind === "shape";
+                      const isTextOrSub =
+                        clip.kind === "text" ||
+                        clip.kind === "subtitle" ||
+                        clip.kind === "badge";
 
                       return (
                         <div
@@ -2929,6 +2957,7 @@ export function TimelineEditorShell({
                                 now - prevTap.time < 380
                               ) {
                                 lastOverlayTapRef.current = null;
+                                setTypingClipId(null);
                                 setOverlayExtendClipId(clip.id);
                                 setStatusNote(
                                   `Extend ready for "${clip.name}" — Left (⇤) ya Right (⇥) arrow dabayein`
@@ -2944,15 +2973,26 @@ export function TimelineEditorShell({
                                 ) {
                                   setOverlayExtendClipId(null);
                                 }
+                                if (isTextOrSub) {
+                                  setShowTextStyleClipId(null);
+                                  setTypingClipId(clip.id);
+                                  window.setTimeout(() => {
+                                    typingInputRef.current?.focus();
+                                  }, 40);
+                                } else {
+                                  setTypingClipId(null);
+                                }
                               }
                             } else {
                               setOverlayExtendClipId(null);
+                              setTypingClipId(null);
                             }
                           }}
                           onDoubleClick={(e) => {
                             e.stopPropagation();
                             if (isOverlayTimelineClip) {
                               selectClip(clip.id, false, false);
+                              setTypingClipId(null);
                               setOverlayExtendClipId(clip.id);
                               setStatusNote(
                                 `Extend ready for "${clip.name}" — Left (⇤) ya Right (⇥) arrow dabayein`
@@ -3204,11 +3244,237 @@ export function TimelineEditorShell({
             else handleUploadMedia(f, undefined, target);
           }}
         />
+        {/* Live Text & Subtitle Typing Bar (auto-opens keyboard on mobile) */}
+        {typingClipId &&
+          !showSpeedSheet &&
+          !showTextStyleClipId &&
+          project.clips.some((c) => c.id === typingClipId) && (
+            <div className="absolute bottom-full left-0 right-0 z-40 flex items-center gap-2 border-t border-sky-500/40 bg-slate-900/95 px-2.5 py-2 text-xs shadow-2xl">
+              <textarea
+                ref={typingInputRef}
+                autoFocus
+                rows={2}
+                value={
+                  project.clips.find((c) => c.id === typingClipId)?.text ?? ""
+                }
+                onChange={(e) =>
+                  updateClip(typingClipId, { text: e.target.value })
+                }
+                placeholder="Yahan text ya subtitle type karein..."
+                className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-sm text-white placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              />
+              <div className="flex shrink-0 flex-col gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowTextStyleClipId(typingClipId);
+                    setTypingClipId(null);
+                  }}
+                  className="rounded-lg bg-violet-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-violet-500"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTypingClipId(null)}
+                  className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          )}
+
+        {/* Text & Subtitle Style Panel (Color, Font, With/Without Background) */}
+        {showTextStyleClipId &&
+          project.clips.some((c) => c.id === showTextStyleClipId) && (
+            <>
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => setShowTextStyleClipId(null)}
+              />
+              <div className="absolute bottom-full left-0 right-0 z-50 space-y-2.5 border-t border-violet-500/40 bg-slate-900 p-3 text-xs shadow-2xl">
+                {(() => {
+                  const sc = project.clips.find(
+                    (c) => c.id === showTextStyleClipId
+                  );
+                  if (!sc) return null;
+                  const hasBg =
+                    Boolean(sc.bgColor) && sc.bgColor !== "transparent";
+                  return (
+                    <>
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-violet-300">
+                          Edit {sc.name} (Color • Font • Background)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowTextStyleClipId(null)}
+                          className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700"
+                        >
+                          Done
+                        </button>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={sc.text}
+                        onChange={(e) =>
+                          updateClip(sc.id, { text: e.target.value })
+                        }
+                        placeholder="Type text..."
+                        className="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
+                      />
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {/* Font Family */}
+                        <label className="block space-y-1">
+                          <span className="text-[11px] text-slate-400">
+                            Font Style
+                          </span>
+                          <select
+                            value={sc.fontFamily}
+                            onChange={(e) =>
+                              updateClip(sc.id, { fontFamily: e.target.value })
+                            }
+                            className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-white"
+                          >
+                            {[
+                              "Noto Sans Devanagari",
+                              "Mukta",
+                              "Hind",
+                              "Rozha One",
+                              "Kalam",
+                              "Poppins",
+                              "Montserrat",
+                              "Inter",
+                            ].map((f) => (
+                              <option key={f} value={f}>
+                                {f}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        {/* Text Color */}
+                        <div className="space-y-1">
+                          <span className="block text-[11px] text-slate-400">
+                            Text Color
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {[
+                              "#FFFFFF",
+                              "#FACC15",
+                              "#EF4444",
+                              "#38BDF8",
+                              "#22C55E",
+                              "#000000",
+                            ].map((col) => (
+                              <button
+                                key={col}
+                                type="button"
+                                onClick={() => updateClip(sc.id, { fill: col })}
+                                style={{ backgroundColor: col }}
+                                className={`h-6 w-6 rounded-full border-2 ${
+                                  sc.fill.toLowerCase() === col.toLowerCase()
+                                    ? "border-violet-400 scale-110"
+                                    : "border-slate-600"
+                                }`}
+                                title={`Text color ${col}`}
+                              />
+                            ))}
+                            <input
+                              type="color"
+                              value={sc.fill || "#FFFFFF"}
+                              onChange={(e) =>
+                                updateClip(sc.id, { fill: e.target.value })
+                              }
+                              className="h-6 w-8 cursor-pointer rounded border border-slate-700 bg-slate-950"
+                              title="Custom text color"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* With / Without Background */}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] text-slate-400">
+                          Background:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateClip(sc.id, {
+                              bgColor:
+                                sc.bgColor && sc.bgColor !== "transparent"
+                                  ? sc.bgColor
+                                  : "#000000",
+                            })
+                          }
+                          className={`rounded-lg px-2.5 py-1 font-semibold ${
+                            hasBg
+                              ? "bg-emerald-600 text-white"
+                              : "bg-slate-800 text-slate-300"
+                          }`}
+                        >
+                          With Background
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateClip(sc.id, { bgColor: "" })}
+                          className={`rounded-lg px-2.5 py-1 font-semibold ${
+                            !hasBg
+                              ? "bg-amber-600 text-white"
+                              : "bg-slate-800 text-slate-300"
+                          }`}
+                        >
+                          Without Background
+                        </button>
+                        {hasBg && (
+                          <div className="flex items-center gap-1">
+                            {["#000000", "#DC2626", "#1D4ED8", "#FACC15"].map(
+                              (bg) => (
+                                <button
+                                  key={bg}
+                                  type="button"
+                                  onClick={() =>
+                                    updateClip(sc.id, { bgColor: bg })
+                                  }
+                                  style={{ backgroundColor: bg }}
+                                  className="h-5 w-5 rounded border border-slate-500"
+                                  title={`BG ${bg}`}
+                                />
+                              )
+                            )}
+                            <input
+                              type="color"
+                              value={
+                                sc.bgColor.startsWith("#")
+                                  ? sc.bgColor
+                                  : "#000000"
+                              }
+                              onChange={(e) =>
+                                updateClip(sc.id, { bgColor: e.target.value })
+                              }
+                              className="h-6 w-7 cursor-pointer rounded border border-slate-700 bg-slate-950"
+                              title="Custom background color"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            </>
+          )}
+
         {overlayExtendClipId &&
           !showSpeedSheet &&
+          !showTextStyleClipId &&
           project.clips.some((c) => c.id === overlayExtendClipId) && (
-            <div className="absolute bottom-full left-0 right-0 z-40 flex items-center justify-center gap-2 border-t border-violet-500/40 bg-slate-900/95 px-3 py-1.5 text-xs font-semibold shadow-2xl">
-              <span className="max-w-[110px] truncate text-[11px] text-violet-300">
+            <div className="absolute bottom-full left-0 right-0 z-40 flex flex-wrap items-center justify-center gap-2 border-t border-violet-500/40 bg-slate-900/95 px-3 py-1.5 text-xs font-semibold shadow-2xl">
+              <span className="max-w-[100px] truncate text-[11px] text-violet-300">
                 {project.clips.find((c) => c.id === overlayExtendClipId)?.name}
               </span>
               <button
@@ -3229,6 +3495,33 @@ export function TimelineEditorShell({
                 <span>Right</span>
                 <ArrowRightToLine className="h-4 w-4" />
               </button>
+              {(() => {
+                const target = project.clips.find(
+                  (c) => c.id === overlayExtendClipId
+                );
+                if (
+                  target &&
+                  (target.kind === "text" ||
+                    target.kind === "subtitle" ||
+                    target.kind === "badge")
+                ) {
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowTextStyleClipId(target.id);
+                        setOverlayExtendClipId(null);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full bg-amber-600 px-3 py-1 text-white hover:bg-amber-500 active:scale-95"
+                      title="Edit text color, font & background"
+                    >
+                      <Type className="h-3.5 w-3.5" />
+                      <span>Edit</span>
+                    </button>
+                  );
+                }
+                return null;
+              })()}
               <button
                 type="button"
                 onClick={() => setOverlayExtendClipId(null)}
@@ -3239,7 +3532,12 @@ export function TimelineEditorShell({
               </button>
             </div>
           )}
-        {selectedClip && !selectedClip.locked && !showSpeedSheet && !overlayExtendClipId && (
+        {selectedClip &&
+          !selectedClip.locked &&
+          !showSpeedSheet &&
+          !overlayExtendClipId &&
+          !typingClipId &&
+          !showTextStyleClipId && (
           <div className="absolute bottom-full left-0 right-0 z-30 flex items-center justify-center gap-1.5 border-t border-slate-700 bg-slate-900/95 px-2 py-1 text-[10px] font-semibold">
             {(() => {
               const c = selectedClip;

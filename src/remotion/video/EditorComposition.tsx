@@ -877,16 +877,22 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
           <div
             style={{
               position: "absolute",
-              left: 48,
-              right: 48,
-              bottom: 112,
+              left: Math.round(activeSub.transform?.width ? activeSub.transform.x : 48),
+              top: Math.round(activeSub.transform?.width ? activeSub.transform.y : height - 180),
+              width: Math.round(activeSub.transform?.width || width - 96),
+              minHeight: Math.round(activeSub.transform?.height || 64),
               backgroundColor:
-                activeSub.bgColor === "transparent"
+                !activeSub.bgColor || activeSub.bgColor === "transparent"
                   ? "transparent"
-                  : activeSub.bgColor || "rgba(9, 13, 22, 0.85)",
-              borderRadius: 10,
-              padding: "10px 18px",
+                  : activeSub.bgColor,
+              borderRadius:
+                activeSub.bgColor && activeSub.bgColor !== "transparent" ? 10 : 0,
+              padding:
+                activeSub.bgColor && activeSub.bgColor !== "transparent"
+                  ? "10px 18px"
+                  : 0,
               textAlign: activeSub.align || "center",
+              transform: `scale(${activeSub.transform?.scale ?? 1}) rotate(${activeSub.transform?.rotation ?? 0}deg)`,
             }}
           >
             <MatraSafeText
