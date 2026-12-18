@@ -264,6 +264,46 @@ export function TimelineEditorShell({
   const trackAddTargetRef = useRef<string | null>(null);
   const [showSpeedSheet, setShowSpeedSheet] = useState(false);
   const [speedDraft, setSpeedDraft] = useState<number | null>(null);
+  const [overlayExtendClipId, setOverlayExtendClipId] = useState<string | null>(null);
+  const lastOverlayTapRef = useRef<{ clipId: string; time: number } | null>(null);
+
+  const [showAiStudio, setShowAiStudio] = useState(false);
+  const [showSplitModal, setShowSplitModal] = useState(false);
+  const [splitTimeInput, setSplitTimeInput] = useState<number>(0);
+  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [shortcuts, setShortcuts] = useState<ShortcutBinding[]>(() =>
+    loadShortcuts("myportal:videoShortcuts", DEFAULT_VIDEO_SHORTCUTS)
+  );
+  const [downloadMp4Url, setDownloadMp4Url] = useState<string | null>(null);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [renderStatus, setRenderStatus] = useState<string | null>(null);
+  const [rendering, setRendering] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [micRecording, setMicRecording] = useState(false);
+  const [showOverlayModal, setShowOverlayModal] = useState(false);
+  const [overlayTab, setOverlayTab] = useState<"image" | "video">("image");
+  const [galleryItems, setGalleryItems] = useState<
+    Array<{ id: string; title: string; kind: string; mediaUrl: string }>
+  >([]);
+  const [textFocusTick, setTextFocusTick] = useState(0);
+  const [showRecent, setShowRecent] = useState(false);
+  const [showNewVideo, setShowNewVideo] = useState(false);
+  const [creatingVideo, setCreatingVideo] = useState(false);
+  const [bgTolerance, setBgTolerance] = useState(0.18);
+  const [bgBusy, setBgBusy] = useState(false);
+  const [ctxMenu, setCtxMenu] = useState<{
+    x: number;
+    y: number;
+    clipId: string;
+  } | null>(null);
+  const [holdTrimRange, setHoldTrimRange] = useState<{
+    clipId: string;
+    startSec: number;
+    endSec: number;
+  } | null>(null);
+  const [cutMarkStart, setCutMarkStart] = useState<number | null>(null);
+  const [cutMarkEnd, setCutMarkEnd] = useState<number | null>(null);
 
   // Two-finger pinch zoom/pan on the preview only; page itself stays locked.
   useEffect(() => {
@@ -328,43 +368,6 @@ export function TimelineEditorShell({
       el.removeEventListener("touchcancel", onEnd);
     };
   }, [loading]);
-  const [showAiStudio, setShowAiStudio] = useState(false);
-  const [showSplitModal, setShowSplitModal] = useState(false);
-  const [splitTimeInput, setSplitTimeInput] = useState<number>(0);
-  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
-  const [shortcuts, setShortcuts] = useState<ShortcutBinding[]>(() =>
-    loadShortcuts("myportal:videoShortcuts", DEFAULT_VIDEO_SHORTCUTS)
-  );
-  const [downloadMp4Url, setDownloadMp4Url] = useState<string | null>(null);
-  const [statusNote, setStatusNote] = useState<string | null>(null);
-  const [renderStatus, setRenderStatus] = useState<string | null>(null);
-  const [rendering, setRendering] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [micRecording, setMicRecording] = useState(false);
-  const [showOverlayModal, setShowOverlayModal] = useState(false);
-  const [overlayTab, setOverlayTab] = useState<"image" | "video">("image");
-  const [galleryItems, setGalleryItems] = useState<
-    Array<{ id: string; title: string; kind: string; mediaUrl: string }>
-  >([]);
-  const [textFocusTick, setTextFocusTick] = useState(0);
-  const [showRecent, setShowRecent] = useState(false);
-  const [showNewVideo, setShowNewVideo] = useState(false);
-  const [creatingVideo, setCreatingVideo] = useState(false);
-  const [bgTolerance, setBgTolerance] = useState(0.18);
-  const [bgBusy, setBgBusy] = useState(false);
-  const [ctxMenu, setCtxMenu] = useState<{
-    x: number;
-    y: number;
-    clipId: string;
-  } | null>(null);
-  const [holdTrimRange, setHoldTrimRange] = useState<{
-    clipId: string;
-    startSec: number;
-    endSec: number;
-  } | null>(null);
-  const [cutMarkStart, setCutMarkStart] = useState<number | null>(null);
-  const [cutMarkEnd, setCutMarkEnd] = useState<number | null>(null);
 
   const playerRef = useRef<PlayerRef | null>(null);
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -568,7 +571,7 @@ export function TimelineEditorShell({
         return false;
       }
     },
-    [videoProjectId]
+    [setStatusNote, videoProjectId]
   );
 
   const commitProject = useCallback(
@@ -739,7 +742,7 @@ export function TimelineEditorShell({
         scroller.scrollLeft = Math.max(0, nextEnd * pxPerSec - trackViewportW / 2);
       }
     }, 50);
-  }, [pxPerSec, selectedClipId, seekToSec]);
+  }, [pxPerSec, seekToSec, selectedClipId, setStatusNote]);
 
   const finishHoldTrim = useCallback(() => {
     if (holdTrimTimerRef.current) {
@@ -764,7 +767,7 @@ export function TimelineEditorShell({
     setStatusNote(
       `Cut ${range.startSec.toFixed(1)}s → ${range.endSec.toFixed(1)}s (${cutDur.toFixed(1)}s removed)`
     );
-  }, [commitProject, seekToSec]);
+  }, [commitProject, seekToSec, setStatusNote]);
 
   const markCutStart = useCallback(() => {
     const sec = Number(currentSecRef.current.toFixed(2));
@@ -855,7 +858,7 @@ export function TimelineEditorShell({
         })
       );
     },
-    [commitProject]
+    [commitProject, setStatusNote]
   );
 
   useEffect(() => {
@@ -916,7 +919,7 @@ export function TimelineEditorShell({
         );
       }
     },
-    [flushSave, seekToSec]
+    [flushSave, seekToSec, setStatusNote]
   );
 
   const createNewVideo = useCallback(
@@ -974,7 +977,7 @@ export function TimelineEditorShell({
         setCreatingVideo(false);
       }
     },
-    [flushSave, switchToRecord]
+    [flushSave, setShowNewVideo, setStatusNote, switchToRecord]
   );
 
   const handleRemoveBackground = useCallback(
@@ -1008,7 +1011,7 @@ export function TimelineEditorShell({
         setBgBusy(false);
       }
     },
-    [bgTolerance, updateClip]
+    [bgTolerance, setStatusNote, updateClip]
   );
 
   const patchMeta = useCallback(
@@ -1033,7 +1036,7 @@ export function TimelineEditorShell({
         setUploading(false);
       }
     },
-    [patchMeta]
+    [patchMeta, setStatusNote]
   );
 
   const addShapeClip = useCallback(
@@ -1077,7 +1080,7 @@ export function TimelineEditorShell({
       selectClip(id);
       setStatusNote(`Added ${shapeType} shape at ${clip.startSec.toFixed(1)}s`);
     },
-    [commitProject, currentSec, selectClip]
+    [commitProject, currentSec, selectClip, setStatusNote]
   );
 
   const handleImportSrt = useCallback(
@@ -1118,7 +1121,7 @@ export function TimelineEditorShell({
         setStatusNote("Could not read subtitle file");
       }
     },
-    [commitProject]
+    [commitProject, setStatusNote]
   );
 
   useEffect(() => {
@@ -1713,75 +1716,76 @@ export function TimelineEditorShell({
     setStatusNote(`Added ${slotLabels[chosenTrackId] ?? "Overlay"} "${newClip.name}" — drag/resize on preview`);
   };
 
-  const extendOverlayClip = useCallback(
-    (direction: "left" | "right" | "both") => {
-      const cur = projectRef.current;
-      if (!cur) return;
-      const isBaseMedia = (c: TimelineClip) =>
-        (c.kind === "video" || c.kind === "image") &&
-        !c.trackId.startsWith("track-overlay");
+  const extendOverlayClip = (
+    direction: "left" | "right" | "both",
+    explicitId?: string
+  ) => {
+    const cur = projectRef.current;
+    if (!cur) return;
+    const isBaseMedia = (c: TimelineClip) =>
+      (c.kind === "video" || c.kind === "image") &&
+      !c.trackId.startsWith("track-overlay");
 
-      const currentSel = cur.clips.find((c) => c.id === selectedClipId);
-      let target: TimelineClip | undefined =
-        currentSel && !isBaseMedia(currentSel) ? currentSel : undefined;
-      if (!target) {
-        const now = currentSecRef.current;
-        target =
-          cur.clips.find(
-            (c) =>
-              !isBaseMedia(c) &&
-              now >= c.startSec &&
-              now <= c.startSec + c.durationSec
-          ) ?? cur.clips.find((c) => !isBaseMedia(c));
-      }
-      if (!target) {
-        setStatusNote("Add an overlay image or video first to extend");
-        return;
-      }
+    const preferredId = explicitId ?? overlayExtendClipId ?? selectedClipId;
+    const currentSel = cur.clips.find((c) => c.id === preferredId);
+    let target: TimelineClip | undefined =
+      currentSel && !isBaseMedia(currentSel) ? currentSel : undefined;
+    if (!target) {
+      const now = currentSecRef.current;
+      target =
+        cur.clips.find(
+          (c) =>
+            !isBaseMedia(c) &&
+            now >= c.startSec &&
+            now <= c.startSec + c.durationSec
+        ) ?? cur.clips.find((c) => !isBaseMedia(c));
+    }
+    if (!target) {
+      setStatusNote("Add an overlay image or video first to extend");
+      return;
+    }
 
-      const baseClips = cur.clips.filter(isBaseMedia);
-      const fullMainEnd = Math.max(
-        cur.meta.durationSec,
-        ...baseClips.map((c) => Number((c.startSec + c.durationSec).toFixed(2))),
-        0.5
-      );
+    const baseClips = cur.clips.filter(isBaseMedia);
+    const fullMainEnd = Math.max(
+      cur.meta.durationSec,
+      ...baseClips.map((c) => Number((c.startSec + c.durationSec).toFixed(2))),
+      0.5
+    );
 
-      const oldEnd = Math.max(0.5, target.startSec + target.durationSec);
-      const nextStart =
-        direction === "left" || direction === "both" ? 0 : target.startSec;
-      const nextEnd =
-        direction === "right" || direction === "both"
-          ? Math.max(oldEnd, fullMainEnd)
-          : oldEnd;
-      const nextDuration = Math.max(0.5, Number((nextEnd - nextStart).toFixed(2)));
+    const oldEnd = Math.max(0.5, target.startSec + target.durationSec);
+    const nextStart =
+      direction === "left" || direction === "both" ? 0 : target.startSec;
+    const nextEnd =
+      direction === "right" || direction === "both"
+        ? Math.max(oldEnd, fullMainEnd)
+        : oldEnd;
+    const nextDuration = Math.max(0.5, Number((nextEnd - nextStart).toFixed(2)));
 
-      const targetId = target.id;
-      setSelectedClipId(targetId);
-      commitProject((prev) => ({
-        ...prev,
-        clips: prev.clips.map((c) =>
-          c.id === targetId
-            ? {
-                ...c,
-                startSec: nextStart,
-                durationSec: nextDuration,
-                ...(direction === "left" || direction === "both"
-                  ? { trimInSec: 0 }
-                  : {}),
-              }
-            : c
-        ),
-      }));
-      setStatusNote(
-        direction === "left"
-          ? `Extended "${target.name}" to start (0.0s)`
-          : direction === "right"
-            ? `Extended "${target.name}" to end (${nextEnd.toFixed(1)}s)`
-            : `Extended "${target.name}" across full video (0.0s – ${nextEnd.toFixed(1)}s)`
-      );
-    },
-    [commitProject, selectedClipId]
-  );
+    const targetId = target.id;
+    setSelectedClipId(targetId);
+    commitProject((prev) => ({
+      ...prev,
+      clips: prev.clips.map((c) =>
+        c.id === targetId
+          ? {
+              ...c,
+              startSec: nextStart,
+              durationSec: nextDuration,
+              ...(direction === "left" || direction === "both"
+                ? { trimInSec: 0 }
+                : {}),
+            }
+          : c
+      ),
+    }));
+    setStatusNote(
+      direction === "left"
+        ? `Extended "${target.name}" to extreme left (0.0s)`
+        : direction === "right"
+          ? `Extended "${target.name}" to extreme right (${nextEnd.toFixed(1)}s)`
+          : `Extended "${target.name}" across full video (0.0s – ${nextEnd.toFixed(1)}s)`
+    );
+  };
 
   const handleOverlayFileUpload = async (file: File) => {
     setUploading(true);
@@ -1885,7 +1889,7 @@ export function TimelineEditorShell({
     }
     commitProject((prev) => splitClipAtTime(prev, target.id, currentSec));
     setStatusNote(`Split "${target.name}" at ${currentSec.toFixed(1)}s`);
-  }, [selectedClipId, currentSec, commitProject]);
+  }, [commitProject, currentSec, selectedClipId, setStatusNote]);
 
   const handleRenderMp4 = async () => {
     if (!videoProjectId || !project) return;
@@ -2903,14 +2907,60 @@ export function TimelineEditorShell({
                       const widthPx = Math.max(28, clip.durationSec * pxPerSec);
                       const leftPx = clip.startSec * pxPerSec;
 
+                      const isOverlayTimelineClip =
+                        clip.trackId.startsWith("track-overlay") ||
+                        clip.kind === "text" ||
+                        clip.kind === "badge" ||
+                        clip.kind === "shape";
+
                       return (
                         <div
                           key={clip.id}
                           style={{ left: leftPx, width: widthPx }}
-                          onClick={() =>
-                            selectClip(clip.id, false, false)
-                          }
-                          onDoubleClick={() => selectClip(clip.id, true)}
+                          onClick={() => {
+                            if (dragMovedRef.current) return;
+                            selectClip(clip.id, false, false);
+                            if (isOverlayTimelineClip) {
+                              const now = Date.now();
+                              const prevTap = lastOverlayTapRef.current;
+                              if (
+                                prevTap &&
+                                prevTap.clipId === clip.id &&
+                                now - prevTap.time < 380
+                              ) {
+                                lastOverlayTapRef.current = null;
+                                setOverlayExtendClipId(clip.id);
+                                setStatusNote(
+                                  `Extend ready for "${clip.name}" — Left (⇤) ya Right (⇥) arrow dabayein`
+                                );
+                              } else {
+                                lastOverlayTapRef.current = {
+                                  clipId: clip.id,
+                                  time: now,
+                                };
+                                if (
+                                  overlayExtendClipId &&
+                                  overlayExtendClipId !== clip.id
+                                ) {
+                                  setOverlayExtendClipId(null);
+                                }
+                              }
+                            } else {
+                              setOverlayExtendClipId(null);
+                            }
+                          }}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation();
+                            if (isOverlayTimelineClip) {
+                              selectClip(clip.id, false, false);
+                              setOverlayExtendClipId(clip.id);
+                              setStatusNote(
+                                `Extend ready for "${clip.name}" — Left (⇤) ya Right (⇥) arrow dabayein`
+                              );
+                            } else {
+                              selectClip(clip.id, true);
+                            }
+                          }}
                           onContextMenu={(e) => {
                             e.preventDefault();
                             selectClip(clip.id, false, false);
@@ -3154,7 +3204,42 @@ export function TimelineEditorShell({
             else handleUploadMedia(f, undefined, target);
           }}
         />
-        {selectedClip && !selectedClip.locked && !showSpeedSheet && (
+        {overlayExtendClipId &&
+          !showSpeedSheet &&
+          project.clips.some((c) => c.id === overlayExtendClipId) && (
+            <div className="absolute bottom-full left-0 right-0 z-40 flex items-center justify-center gap-2 border-t border-violet-500/40 bg-slate-900/95 px-3 py-1.5 text-xs font-semibold shadow-2xl">
+              <span className="max-w-[110px] truncate text-[11px] text-violet-300">
+                {project.clips.find((c) => c.id === overlayExtendClipId)?.name}
+              </span>
+              <button
+                type="button"
+                onClick={() => extendOverlayClip("left", overlayExtendClipId)}
+                className="inline-flex items-center gap-1 rounded-full bg-violet-600 px-3 py-1 text-white hover:bg-violet-500 active:scale-95"
+                title="Extend overlay to extreme left (0.0s)"
+              >
+                <ArrowLeftToLine className="h-4 w-4" />
+                <span>Left</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => extendOverlayClip("right", overlayExtendClipId)}
+                className="inline-flex items-center gap-1 rounded-full bg-violet-600 px-3 py-1 text-white hover:bg-violet-500 active:scale-95"
+                title="Extend overlay to extreme right (full main video end)"
+              >
+                <span>Right</span>
+                <ArrowRightToLine className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setOverlayExtendClipId(null)}
+                className="rounded-full bg-slate-800 p-1 text-slate-300 hover:bg-slate-700"
+                title="Close extend buttons"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+        {selectedClip && !selectedClip.locked && !showSpeedSheet && !overlayExtendClipId && (
           <div className="absolute bottom-full left-0 right-0 z-30 flex items-center justify-center gap-1.5 border-t border-slate-700 bg-slate-900/95 px-2 py-1 text-[10px] font-semibold">
             {(() => {
               const c = selectedClip;
@@ -3476,45 +3561,6 @@ export function TimelineEditorShell({
             <Trash2 className="h-4 w-4" />
             <span>Clear All</span>
           </button>
-
-          {/* 6. Extend Overlay Left / Full / Right */}
-          {project.clips.some(
-            (c) =>
-              !(
-                (c.kind === "video" || c.kind === "image") &&
-                !c.trackId.startsWith("track-overlay")
-              )
-          ) && (
-            <div className="flex shrink-0 items-center overflow-hidden rounded-lg border border-violet-500/40 bg-violet-950/50 text-violet-200">
-              <button
-                type="button"
-                onClick={() => extendOverlayClip("left")}
-                className="flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 hover:bg-violet-700/60"
-                title="Extend overlay to extreme left (0.0s)"
-              >
-                <ArrowLeftToLine className="h-4 w-4" />
-                <span>Left</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => extendOverlayClip("both")}
-                className="flex flex-col items-center justify-center gap-0.5 border-x border-violet-500/30 px-2 py-1.5 hover:bg-violet-700/60"
-                title="Extend overlay across full main video"
-              >
-                <SlidersHorizontal className="h-4 w-4" />
-                <span>Extend</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => extendOverlayClip("right")}
-                className="flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 hover:bg-violet-700/60"
-                title="Extend overlay to extreme right (full video end)"
-              >
-                <ArrowRightToLine className="h-4 w-4" />
-                <span>Right</span>
-              </button>
-            </div>
-          )}
 
           {/* 7. Crop & Reset Crop */}
           <button
