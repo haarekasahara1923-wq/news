@@ -10,6 +10,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { Player, type PlayerRef } from "@remotion/player";
 import {
   ArrowLeft,
@@ -1576,14 +1577,13 @@ export function TimelineEditorShell({
     setSelectedClipId(id);
     setDesktopInspectorOpen(true);
     if (kind === "text" || kind === "subtitle" || kind === "badge") {
-      setOverlayExtendClipId(null);
-      setShowTextStyleClipId(null);
-      setTypingClipId(id);
-      setTextFocusTick((t) => t + 1);
-      window.setTimeout(() => {
-        typingInputRef.current?.focus();
-        typingInputRef.current?.select();
-      }, 40);
+      flushSync(() => {
+        setOverlayExtendClipId(null);
+        setShowTextStyleClipId(null);
+        setTypingClipId(id);
+        setTextFocusTick((t) => t + 1);
+      });
+      typingInputRef.current?.focus();
     }
     setTimeout(() => {
       timelineScrollRef.current?.scrollTo({
@@ -2952,13 +2952,14 @@ export function TimelineEditorShell({
                               if (
                                 prevTap &&
                                 prevTap.clipId === clip.id &&
-                                now - prevTap.time < 380
+                                now - prevTap.time < 450
                               ) {
                                 lastOverlayTapRef.current = null;
+                                typingInputRef.current?.blur();
                                 setTypingClipId(null);
                                 setOverlayExtendClipId(clip.id);
                                 setStatusNote(
-                                  `Extend ready for "${clip.name}" — Left (⇤) ya Right (⇥) arrow dabayein`
+                                  `Extend ready for "${clip.name}" — Left (⇤), Right (⇥) ya Edit dabayein`
                                 );
                               } else {
                                 lastOverlayTapRef.current = {
@@ -2972,11 +2973,11 @@ export function TimelineEditorShell({
                                   setOverlayExtendClipId(null);
                                 }
                                 if (isTextOrSub) {
-                                  setShowTextStyleClipId(null);
-                                  setTypingClipId(clip.id);
-                                  window.setTimeout(() => {
-                                    typingInputRef.current?.focus();
-                                  }, 40);
+                                  flushSync(() => {
+                                    setShowTextStyleClipId(null);
+                                    setTypingClipId(clip.id);
+                                  });
+                                  typingInputRef.current?.focus();
                                 } else {
                                   setTypingClipId(null);
                                 }
@@ -3018,7 +3019,8 @@ export function TimelineEditorShell({
                             el.setPointerCapture(e.pointerId);
 
                             const onMove = (ev: PointerEvent) => {
-                              if (Math.abs(ev.clientX - startX) > 3) {
+                              if (!dragMovedRef.current) {
+                                if (Math.abs(ev.clientX - startX) <= 10) return;
                                 dragMovedRef.current = true;
                               }
                               const rawStart = Math.max(
@@ -3044,7 +3046,9 @@ export function TimelineEditorShell({
                             const onUp = () => {
                               el.removeEventListener("pointermove", onMove);
                               el.removeEventListener("pointerup", onUp);
-                              commitProject((prev) => recomputeProjectDuration(prev));
+                              if (dragMovedRef.current) {
+                                commitProject((prev) => recomputeProjectDuration(prev));
+                              }
                             };
                             el.addEventListener("pointermove", onMove);
                             el.addEventListener("pointerup", onUp);
