@@ -206,10 +206,10 @@ export function removeChromaKeyPixels(
   strength = 0.5
 ): number {
   const s = Math.min(1, Math.max(0.05, strength));
-  // Tuned for both bright studio screens and muted/shadowed green/blue walls:
-  // at strength 0.4 -> minDiff ~14; at 0.2 -> ~20; at 0.8 -> ~4.
-  const minDiff = Math.round(25 - s * 23); // 2..24
-  const featherSpan = 10;
+  // Tuned for shadowed arm-gaps and edge halos without touching skin/tan clothes:
+  // at strength 0.4 -> minDiff ~13; at 0.5 -> ~11; at 0.8 -> ~5.
+  const minDiff = Math.round(21 - s * 19); // 2..20
+  const featherSpan = 9;
   let removed = 0;
 
   for (let i = 0; i < data.length; i += 4) {
@@ -221,19 +221,29 @@ export function removeChromaKeyPixels(
     const otherAvg = key === "green" ? (r + b) * 0.5 : (r + g) * 0.5;
     const strictDiff = primary - otherMax;
     const chromaExcess = primary - otherAvg;
-    const score = strictDiff * 0.65 + chromaExcess * 0.35;
+    const score = strictDiff * 0.55 + chromaExcess * 0.45;
 
-    if (strictDiff > 3 && score > minDiff && primary > 24) {
+    if (strictDiff > 2 && score > minDiff && primary > 14) {
       if (score >= minDiff + featherSpan) {
         data[i + 3] = 0;
       } else {
         const keep = 1 - (score - minDiff) / featherSpan;
-        data[i + 3] = Math.round(data[i + 3] * Math.max(0, Math.min(1, keep)));
-        // Despill fringe
-        if (key === "green") data[i + 1] = Math.min(g, otherMax + 2);
-        else data[i + 2] = Math.min(b, otherMax + 2);
+        data[i + 3] = Math.round(
+          data[i + 3] * Math.max(0, Math.min(1, keep * 0.9))
+        );
+        // Strong despill on semi-transparent edge pixels
+        if (key === "green") data[i + 1] = Math.min(g, Math.round(otherAvg + 2));
+        else data[i + 2] = Math.min(b, Math.round(otherAvg + 2));
       }
       removed++;
+    } else if (strictDiff > 1 && primary > 18 && score > minDiff * 0.45) {
+      // Edge halo despill: neutralize faint green/blue spill on hair & shoulder edges
+      if (key === "green") {
+        data[i + 1] = Math.min(g, otherMax);
+      } else {
+        data[i + 2] = Math.min(b, otherMax);
+      }
+      data[i + 3] = Math.round(data[i + 3] * 0.88);
     }
   }
   return removed;
