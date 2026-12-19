@@ -24,6 +24,7 @@ import {
   Copy,
   Crop,
   Download,
+  Eraser,
   Eye,
   EyeOff,
   FilePlus2,
@@ -265,6 +266,7 @@ export function TimelineEditorShell({
   const trackAddTargetRef = useRef<string | null>(null);
   const [showSpeedSheet, setShowSpeedSheet] = useState(false);
   const [speedDraft, setSpeedDraft] = useState<number | null>(null);
+  const [showBgRemoveSheet, setShowBgRemoveSheet] = useState(false);
   const [overlayExtendClipId, setOverlayExtendClipId] = useState<string | null>(null);
   const lastOverlayTapRef = useRef<{ clipId: string; time: number } | null>(null);
   const [typingClipId, setTypingClipId] = useState<string | null>(null);
@@ -3625,6 +3627,192 @@ export function TimelineEditorShell({
             e.target.value = "";
           }}
         />
+        {showBgRemoveSheet && (
+          <>
+            <div
+              className="fixed inset-0 z-40"
+              onClick={() => setShowBgRemoveSheet(false)}
+            />
+            <div className="absolute bottom-full left-0 right-0 z-50 space-y-2.5 border-t border-emerald-500/40 bg-slate-900 p-3 text-xs shadow-2xl">
+              {selectedClip &&
+              (selectedClip.kind === "video" || selectedClip.kind === "image") ? (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-emerald-300">
+                      Background Remover • {selectedClip.name} (
+                      {selectedClip.trackId.startsWith("track-overlay")
+                        ? "Overlay"
+                        : "Main"}
+                      )
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowBgRemoveSheet(false)}
+                      className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700"
+                    >
+                      Done
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={bgBusy}
+                      onClick={() => {
+                        if (selectedClip.kind === "image") {
+                          handleRemoveBackground(selectedClip, "auto");
+                        } else {
+                          updateClip(selectedClip.id, {
+                            chromaKey: "auto",
+                            chromaStrength: selectedClip.chromaStrength ?? 0.5,
+                          });
+                          setStatusNote(
+                            `Transparent BG applied to "${selectedClip.name}"`
+                          );
+                        }
+                      }}
+                      className={`rounded-lg px-3 py-1.5 font-semibold text-white disabled:opacity-50 ${
+                        selectedClip.kind === "video" &&
+                        selectedClip.chromaKey === "auto"
+                          ? "bg-emerald-600 ring-1 ring-emerald-300"
+                          : "bg-emerald-700 hover:bg-emerald-600"
+                      }`}
+                    >
+                      {bgBusy ? "Removing..." : "Transparent BG (Auto)"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bgBusy}
+                      onClick={() => {
+                        if (selectedClip.kind === "image") {
+                          handleRemoveBackground(selectedClip, "green");
+                        } else {
+                          updateClip(selectedClip.id, {
+                            chromaKey: "green",
+                            chromaStrength: selectedClip.chromaStrength ?? 0.5,
+                          });
+                          setStatusNote(
+                            `Green screen removed on "${selectedClip.name}"`
+                          );
+                        }
+                      }}
+                      className={`rounded-lg px-3 py-1.5 font-semibold text-white disabled:opacity-50 ${
+                        selectedClip.kind === "video" &&
+                        selectedClip.chromaKey === "green"
+                          ? "bg-green-600 ring-1 ring-green-300"
+                          : "bg-slate-800 hover:bg-slate-700"
+                      }`}
+                    >
+                      Green Screen
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bgBusy}
+                      onClick={() => {
+                        if (selectedClip.kind === "image") {
+                          handleRemoveBackground(selectedClip, "blue");
+                        } else {
+                          updateClip(selectedClip.id, {
+                            chromaKey: "blue",
+                            chromaStrength: selectedClip.chromaStrength ?? 0.5,
+                          });
+                          setStatusNote(
+                            `Blue screen removed on "${selectedClip.name}"`
+                          );
+                        }
+                      }}
+                      className={`rounded-lg px-3 py-1.5 font-semibold text-white disabled:opacity-50 ${
+                        selectedClip.kind === "video" &&
+                        selectedClip.chromaKey === "blue"
+                          ? "bg-blue-600 ring-1 ring-blue-300"
+                          : "bg-slate-800 hover:bg-slate-700"
+                      }`}
+                    >
+                      Blue Screen
+                    </button>
+                    {(selectedClip.kind === "video" &&
+                      selectedClip.chromaKey !== "none") ||
+                    (selectedClip.kind === "image" &&
+                      selectedClip.originalSourceUrl) ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (selectedClip.kind === "video") {
+                            updateClip(selectedClip.id, { chromaKey: "none" });
+                            setStatusNote(
+                              `Background restored on "${selectedClip.name}"`
+                            );
+                          } else if (selectedClip.originalSourceUrl) {
+                            updateClip(selectedClip.id, {
+                              sourceUrl: selectedClip.originalSourceUrl,
+                              proxyUrl: selectedClip.originalSourceUrl,
+                            });
+                            setStatusNote(
+                              `Original image restored on "${selectedClip.name}"`
+                            );
+                          }
+                        }}
+                        className="rounded-lg bg-rose-700/80 px-3 py-1.5 font-semibold text-white hover:bg-rose-600"
+                      >
+                        Restore Original
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {selectedClip.kind === "video" ? (
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-slate-400">
+                        Transparency Strength:{" "}
+                        {Math.round((selectedClip.chromaStrength ?? 0.5) * 100)}%
+                      </span>
+                      <input
+                        type="range"
+                        min={0.1}
+                        max={0.95}
+                        step={0.05}
+                        value={selectedClip.chromaStrength ?? 0.5}
+                        onChange={(e) =>
+                          updateClip(selectedClip.id, {
+                            chromaStrength: Number(e.target.value),
+                          })
+                        }
+                        className="w-full"
+                      />
+                    </label>
+                  ) : (
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-slate-400">
+                        Tolerance: {Math.round(bgTolerance * 100)}% (click mode above after adjusting)
+                      </span>
+                      <input
+                        type="range"
+                        min={0.05}
+                        max={0.45}
+                        step={0.02}
+                        value={bgTolerance}
+                        onChange={(e) => setBgTolerance(Number(e.target.value))}
+                        className="w-full"
+                      />
+                    </label>
+                  )}
+                </>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-300">
+                    Pehle timeline ya preview par us Overlay ya Main Video/Image ko select karein jiska background remove karna hai
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowBgRemoveSheet(false)}
+                    className="shrink-0 rounded bg-slate-800 px-2.5 py-1 text-slate-200"
+                  >
+                    Close
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        )}
         {showSpeedSheet && (
           <>
             <div
@@ -3923,6 +4111,26 @@ export function TimelineEditorShell({
                 <span>No Crop</span>
               </button>
             )}
+
+          {/* 7b. Remove BG (Transparent Background for selected Overlay or Main Video/Image) */}
+          <button
+            type="button"
+            onClick={() => {
+              setShowSpeedSheet(false);
+              setShowTextStyleClipId(null);
+              setTypingClipId(null);
+              setShowBgRemoveSheet((v) => !v);
+            }}
+            className={`flex min-w-[60px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 ${
+              showBgRemoveSheet
+                ? "bg-emerald-600 text-white ring-1 ring-emerald-300"
+                : "bg-emerald-900/40 text-emerald-300 hover:bg-emerald-800/50"
+            }`}
+            title="Remove background (make transparent) for selected overlay or main video/image"
+          >
+            <Eraser className="h-4 w-4" />
+            <span>Remove BG</span>
+          </button>
 
           {/* 8. Edit Clip (Properties) */}
           {selectedClip && (

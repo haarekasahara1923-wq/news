@@ -32,6 +32,7 @@ import {
 } from "../../lib/video-timeline/effects";
 import {
   removeBackgroundFromUrl,
+  removeBackgroundPixels,
   removeChromaKeyPixels,
 } from "../../lib/video-timeline/bg-remove";
 
@@ -101,7 +102,7 @@ const ChromaKeyImage: React.FC<{
 const ChromaKeyVideo: React.FC<{
   src: string;
   timeSec: number;
-  keyColor: "green" | "blue";
+  keyColor: "auto" | "green" | "blue";
   strength: number;
   style: React.CSSProperties;
   volume?: number;
@@ -144,7 +145,16 @@ const ChromaKeyVideo: React.FC<{
       ctx.drawImage(v, 0, 0, w, h);
       try {
         const imgData = ctx.getImageData(0, 0, w, h);
-        removeChromaKeyPixels(imgData.data, keyColor, strength);
+        if (keyColor === "auto") {
+          removeBackgroundPixels(
+            imgData.data,
+            w,
+            h,
+            Math.min(0.48, Math.max(0.08, strength * 0.45))
+          );
+        } else {
+          removeChromaKeyPixels(imgData.data, keyColor, strength);
+        }
         ctx.putImageData(imgData, 0, 0);
       } catch {
         setCorsFailed(true);
@@ -399,7 +409,13 @@ const ClipVisualInner: React.FC<{
           <ChromaKeyVideo
             src={mediaUrl}
             timeSec={clip.trimInSec + (clip.freeze ? 0 : localSec * clip.speed)}
-            keyColor={clip.chromaKey === "blue" ? "blue" : "green"}
+            keyColor={
+              clip.chromaKey === "blue"
+                ? "blue"
+                : clip.chromaKey === "auto"
+                  ? "auto"
+                  : "green"
+            }
             strength={clip.chromaStrength ?? 0.5}
             volume={trackMuted || clip.freeze ? 0 : clip.volume}
             startFrom={Math.round(clip.trimInSec * fps)}

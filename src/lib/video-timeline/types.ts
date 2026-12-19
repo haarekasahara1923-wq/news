@@ -91,7 +91,7 @@ export type ClipMotion = z.infer<typeof clipMotionSchema>;
 export const textEffectSchema = z.enum(["none", "shadow", "glow", "outline"]);
 export type TextEffect = z.infer<typeof textEffectSchema>;
 
-export const chromaKeySchema = z.enum(["none", "green", "blue"]);
+export const chromaKeySchema = z.enum(["none", "auto", "green", "blue"]);
 export type ChromaKey = z.infer<typeof chromaKeySchema>;
 
 export const maskShapeSchema = z.enum([
