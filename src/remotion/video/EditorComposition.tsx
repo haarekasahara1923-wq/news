@@ -113,20 +113,132 @@ const ChromaKeyVideo: React.FC<{
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [corsFailed, setCorsFailed] = useState(false);
   const { isRendering } = useRemotionEnvironment();
+  const lastTargetRef = useRef<number | null>(null);
+  const pauseTimerRef = useRef<number | null>(null);
+  const keyOptsRef = useRef({ keyColor, strength });
 
   useEffect(() => {
+    keyOptsRef.current = { keyColor, strength };
+  }, [keyColor, strength]);
+
+  // Live preview rAF loop: plays <video> natively instead of seeking 30x/sec
+  useEffect(() => {
+    if (isRendering || corsFailed) return;
     const v = videoRef.current;
     const c = canvasRef.current;
-    if (!v || !c || corsFailed) return;
+    if (!v || !c) return;
+
+    let rafId = 0;
+    let disposed = false;
+
+    const drawCurrent = () => {
+      if (disposed || v.readyState < 2) return;
+      const vw = v.videoWidth || 640;
+      const vh = v.videoHeight || 360;
+      const scale = Math.min(1, 720 / Math.max(vw, vh));
+      const w = Math.max(2, Math.round(vw * scale));
+      const h = Math.max(2, Math.round(vh * scale));
+      if (c.width !== w) c.width = w;
+      if (c.height !== h) c.height = h;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return;
+      ctx.drawImage(v, 0, 0, w, h);
+      try {
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const { keyColor: kc, strength: st } = keyOptsRef.current;
+        if (kc === "auto") {
+          removeBackgroundPixels(
+            imgData.data,
+            w,
+            h,
+            Math.min(0.95, Math.max(0.1, st))
+          );
+        } else {
+          removeChromaKeyPixels(imgData.data, kc, st);
+        }
+        ctx.putImageData(imgData, 0, 0);
+      } catch {
+        setCorsFailed(true);
+      }
+    };
+
+    const tick = () => {
+      if (disposed) return;
+      if (!v.paused && !v.ended) {
+        drawCurrent();
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    const onFrameEvent = () => drawCurrent();
+    v.addEventListener("seeked", onFrameEvent);
+    v.addEventListener("loadeddata", onFrameEvent);
+    if (v.readyState >= 2) drawCurrent();
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      disposed = true;
+      window.cancelAnimationFrame(rafId);
+      v.removeEventListener("seeked", onFrameEvent);
+      v.removeEventListener("loadeddata", onFrameEvent);
+      if (pauseTimerRef.current !== null) {
+        window.clearTimeout(pauseTimerRef.current);
+        pauseTimerRef.current = null;
+      }
+    };
+  }, [src, keyColor, strength, corsFailed, isRendering]);
+
+  // Sync video time / play-pause state during live preview
+  useEffect(() => {
+    if (isRendering || corsFailed) return;
+    const v = videoRef.current;
+    if (!v) return;
+
+    const target = Math.max(0, timeSec);
+    const prevTarget = lastTargetRef.current;
+    lastTargetRef.current = target;
+
+    const advancing =
+      prevTarget !== null && Math.abs(target - prevTarget) > 0.001;
+
+    if (advancing) {
+      if (Math.abs(v.currentTime - target) > 0.45) {
+        v.currentTime = target;
+      }
+      const rate = Math.max(0.25, Math.min(4, playbackRate));
+      if (Math.abs(v.playbackRate - rate) > 0.02) {
+        v.playbackRate = rate;
+      }
+      if (v.paused && !v.ended) {
+        v.play().catch(() => {});
+      }
+      if (pauseTimerRef.current !== null) {
+        window.clearTimeout(pauseTimerRef.current);
+      }
+      pauseTimerRef.current = window.setTimeout(() => {
+        if (!v.paused) v.pause();
+      }, 180);
+    } else {
+      if (!v.paused) v.pause();
+      if (Math.abs(v.currentTime - target) > 0.04) {
+        v.currentTime = target;
+      }
+    }
+  }, [timeSec, playbackRate, corsFailed, isRendering]);
+
+  // Deterministic frame-by-frame seek during server MP4 export
+  useEffect(() => {
+    if (!isRendering || corsFailed) return;
+    const v = videoRef.current;
+    const c = canvasRef.current;
+    if (!v || !c) return;
 
     let done = false;
-    const handle = isRendering
-      ? delayRender("ChromaKeyVideo frame seek")
-      : null;
+    const handle = delayRender("ChromaKeyVideo frame seek");
     const finish = () => {
       if (done) return;
       done = true;
-      if (handle !== null) continueRender(handle);
+      continueRender(handle);
     };
 
     const drawFrame = () => {
@@ -163,19 +275,17 @@ const ChromaKeyVideo: React.FC<{
     };
 
     const target = Math.max(0, timeSec);
-    const needsSeek = Math.abs(v.currentTime - target) > 0.015;
-    if (needsSeek) {
+    if (Math.abs(v.currentTime - target) > 0.015) {
       v.currentTime = target;
     } else if (v.readyState >= 2) {
       drawFrame();
     }
     const onSeeked = () => drawFrame();
-    const safetyTimer =
-      handle !== null ? window.setTimeout(finish, 2500) : null;
+    const safetyTimer = window.setTimeout(finish, 2500);
     v.addEventListener("seeked", onSeeked);
     v.addEventListener("loadeddata", onSeeked);
     return () => {
-      if (safetyTimer !== null) window.clearTimeout(safetyTimer);
+      window.clearTimeout(safetyTimer);
       v.removeEventListener("seeked", onSeeked);
       v.removeEventListener("loadeddata", onSeeked);
       finish();
