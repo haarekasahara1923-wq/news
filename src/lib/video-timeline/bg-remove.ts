@@ -54,15 +54,48 @@ export function removeBackgroundPixels(
   keyColor?: RGB
 ): number {
   const key = keyColor ?? estimateBorderColor(data, width, height);
-  const maxDist = Math.sqrt(3 * 255 * 255);
-  const limit = Math.min(1, Math.max(0, tolerance)) * maxDist;
+  const tol = Math.min(1, Math.max(0, tolerance));
+
+  // If no explicit keyColor was given and the border is clearly green/blue,
+  // run hue-based chroma keying first so uneven lighting/shadows on green/blue
+  // walls are cleanly removed without eating non-green clothing or skin.
+  if (!keyColor) {
+    const [kr, kg, kb] = key;
+    if (kg > kr + 14 && kg > kb + 10 && kg > 45) {
+      return removeChromaKeyPixels(
+        data,
+        "green",
+        Math.min(0.95, Math.max(0.25, tol * 1.6))
+      );
+    }
+    if (kb > kr + 14 && kb > kg + 10 && kb > 45) {
+      return removeChromaKeyPixels(
+        data,
+        "blue",
+        Math.min(0.95, Math.max(0.25, tol * 1.6))
+      );
+    }
+  }
+
+  // Perceptual YCbCr distance: weight color (Cb/Cr) 3x higher than brightness (Y)
+  // so lighting shadows on the background wall are removed without eating the subject.
+  const toYCbCr = (r: number, g: number, b: number) => {
+    const y = 0.299 * r + 0.587 * g + 0.114 * b;
+    const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+    const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+    return [y, cb, cr] as const;
+  };
+  const [ky, kcb, kcr] = toYCbCr(key[0], key[1], key[2]);
+  const limit = tol * 180 + 10;
   const limitSq = limit * limit;
 
   const matches = (idx: number) => {
-    const dr = data[idx * 4] - key[0];
-    const dg = data[idx * 4 + 1] - key[1];
-    const db = data[idx * 4 + 2] - key[2];
-    return dr * dr + dg * dg + db * db <= limitSq;
+    const off = idx * 4;
+    const [py, pcb, pcr] = toYCbCr(data[off], data[off + 1], data[off + 2]);
+    const dy = (py - ky) * 0.45;
+    const dcb = (pcb - kcb) * 1.8;
+    const dcr = (pcr - kcr) * 1.8;
+    return dy * dy + dcb * dcb + dcr * dcr <= limitSq;
   };
 
   const total = width * height;
@@ -154,9 +187,9 @@ export function removeChromaKeyPixels(
   strength = 0.5
 ): number {
   const s = Math.min(1, Math.max(0.05, strength));
-  // Lower threshold when strength is higher
-  const minDiff = Math.round(52 - s * 40); // 12..50
-  const featherSpan = 26;
+  // Lower threshold when strength is higher; works on shadowed green/blue walls too
+  const minDiff = Math.round(40 - s * 32); // 8..38
+  const featherSpan = 22;
   let removed = 0;
 
   for (let i = 0; i < data.length; i += 4) {
@@ -165,17 +198,22 @@ export function removeChromaKeyPixels(
     const b = data[i + 2];
     const primary = key === "green" ? g : b;
     const otherMax = key === "green" ? Math.max(r, b) : Math.max(r, g);
-    const diff = primary - otherMax;
+    const otherAvg = key === "green" ? (r + b) * 0.5 : (r + g) * 0.5;
+    // Combine strict dominance (primary - otherMax) with chroma excess (primary - avg)
+    // so shadowed green/blue patches are keyed without touching tan/olive skin or clothes.
+    const strictDiff = primary - otherMax;
+    const chromaExcess = primary - otherAvg;
+    const score = strictDiff * 0.7 + chromaExcess * 0.3;
 
-    if (diff > minDiff && primary > 45) {
-      if (diff >= minDiff + featherSpan) {
+    if (strictDiff > 4 && score > minDiff && primary > 28) {
+      if (score >= minDiff + featherSpan) {
         data[i + 3] = 0;
       } else {
-        const keep = 1 - (diff - minDiff) / featherSpan;
+        const keep = 1 - (score - minDiff) / featherSpan;
         data[i + 3] = Math.round(data[i + 3] * Math.max(0, Math.min(1, keep)));
         // Despill fringe
-        if (key === "green") data[i + 1] = Math.min(g, otherMax + 4);
-        else data[i + 2] = Math.min(b, otherMax + 4);
+        if (key === "green") data[i + 1] = Math.min(g, otherMax + 2);
+        else data[i + 2] = Math.min(b, otherMax + 2);
       }
       removed++;
     }

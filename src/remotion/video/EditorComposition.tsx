@@ -132,7 +132,7 @@ const ChromaKeyVideo: React.FC<{
     const drawFrame = () => {
       const vw = v.videoWidth || 640;
       const vh = v.videoHeight || 360;
-      const scale = Math.min(1, 640 / Math.max(vw, vh));
+      const scale = Math.min(1, 960 / Math.max(vw, vh));
       const w = Math.max(2, Math.round(vw * scale));
       const h = Math.max(2, Math.round(vh * scale));
       if (c.width !== w) c.width = w;
