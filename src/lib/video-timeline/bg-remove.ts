@@ -84,14 +84,18 @@ export function removeBackgroundPixels(
       return removeChromaKeyPixels(
         data,
         "green",
-        Math.min(0.95, Math.max(0.25, tol))
+        Math.min(0.95, Math.max(0.25, tol)),
+        width,
+        height
       );
     }
     if (blueHits > borderSamples * 0.18) {
       return removeChromaKeyPixels(
         data,
         "blue",
-        Math.min(0.95, Math.max(0.25, tol))
+        Math.min(0.95, Math.max(0.25, tol)),
+        width,
+        height
       );
     }
   }
@@ -203,7 +207,9 @@ export function removeBackgroundPixels(
 export function removeChromaKeyPixels(
   data: Uint8ClampedArray,
   key: "green" | "blue",
-  strength = 0.5
+  strength = 0.5,
+  width?: number,
+  height?: number
 ): number {
   const s = Math.min(1, Math.max(0.05, strength));
   // Tuned for shadowed arm-gaps and edge halos without touching skin/tan clothes:
@@ -229,23 +235,58 @@ export function removeChromaKeyPixels(
       } else {
         const keep = 1 - (score - minDiff) / featherSpan;
         data[i + 3] = Math.round(
-          data[i + 3] * Math.max(0, Math.min(1, keep * 0.9))
+          data[i + 3] * Math.max(0, Math.min(1, keep * 0.85))
         );
         // Strong despill on semi-transparent edge pixels
-        if (key === "green") data[i + 1] = Math.min(g, Math.round(otherAvg + 2));
-        else data[i + 2] = Math.min(b, Math.round(otherAvg + 2));
+        if (key === "green") data[i + 1] = Math.min(g, Math.round(otherAvg));
+        else data[i + 2] = Math.min(b, Math.round(otherAvg));
       }
       removed++;
-    } else if (strictDiff > 1 && primary > 18 && score > minDiff * 0.45) {
-      // Edge halo despill: neutralize faint green/blue spill on hair & shoulder edges
+    } else if (strictDiff > 0 && primary > 16 && score > minDiff * 0.35) {
+      // Spill neutralization on fringe pixels
       if (key === "green") {
-        data[i + 1] = Math.min(g, otherMax);
+        data[i + 1] = Math.min(g, Math.round(otherAvg + 2));
       } else {
-        data[i + 2] = Math.min(b, otherMax);
+        data[i + 2] = Math.min(b, Math.round(otherAvg + 2));
       }
-      data[i + 3] = Math.round(data[i + 3] * 0.88);
     }
   }
+
+  // Pass 2: 1px spatial edge choke & despill on pixels touching transparent background.
+  // Eliminates 4:2:0 H.264 green/blue compression halo around hair & shoulders.
+  if (width && height && width * height * 4 === data.length) {
+    const total = width * height;
+    const isTransparent = new Uint8Array(total);
+    for (let idx = 0; idx < total; idx++) {
+      if (data[idx * 4 + 3] <= 20) isTransparent[idx] = 1;
+    }
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const idx = y * width + x;
+        if (isTransparent[idx]) continue;
+        const touchesBg =
+          (x > 0 && isTransparent[idx - 1]) ||
+          (x < width - 1 && isTransparent[idx + 1]) ||
+          (y > 0 && isTransparent[idx - width]) ||
+          (y < height - 1 && isTransparent[idx + width]);
+        if (!touchesBg) continue;
+
+        const off = idx * 4;
+        const r = data[off];
+        const g = data[off + 1];
+        const b = data[off + 2];
+        const primary = key === "green" ? g : b;
+        const otherAvg = key === "green" ? (r + b) * 0.5 : (r + g) * 0.5;
+        if (primary > otherAvg + 2) {
+          // Neutralize green/blue tint and soften 1px boundary
+          if (key === "green") data[off + 1] = Math.min(g, Math.round(otherAvg));
+          else data[off + 2] = Math.min(b, Math.round(otherAvg));
+          data[off + 3] = Math.round(data[off + 3] * 0.5);
+        }
+      }
+    }
+  }
+
   return removed;
 }
 

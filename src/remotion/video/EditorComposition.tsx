@@ -154,7 +154,7 @@ const ChromaKeyVideo: React.FC<{
             Math.min(0.95, Math.max(0.1, st))
           );
         } else {
-          removeChromaKeyPixels(imgData.data, kc, st);
+          removeChromaKeyPixels(imgData.data, kc, st, w, h);
         }
         ctx.putImageData(imgData, 0, 0);
       } catch {
@@ -265,7 +265,7 @@ const ChromaKeyVideo: React.FC<{
             Math.min(0.95, Math.max(0.1, strength))
           );
         } else {
-          removeChromaKeyPixels(imgData.data, keyColor, strength);
+          removeChromaKeyPixels(imgData.data, keyColor, strength, w, h);
         }
         ctx.putImageData(imgData, 0, 0);
       } catch {
