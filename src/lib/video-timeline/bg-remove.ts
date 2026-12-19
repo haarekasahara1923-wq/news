@@ -252,23 +252,29 @@ export function removeChromaKeyPixels(
     }
   }
 
-  // Pass 2: 1px spatial edge choke & despill on pixels touching transparent background.
-  // Eliminates 4:2:0 H.264 green/blue compression halo around hair & shoulders.
+  // Pass 2: 2px spatial edge choke & feather on pixels touching transparent background.
+  // Eliminates both the 1px H.264 compression fringe and the semi-transparent dark/green shadow halo.
   if (width && height && width * height * 4 === data.length) {
     const total = width * height;
-    const isTransparent = new Uint8Array(total);
+    const pass1Bg = new Uint8Array(total);
     for (let idx = 0; idx < total; idx++) {
-      if (data[idx * 4 + 3] <= 20) isTransparent[idx] = 1;
+      if (data[idx * 4 + 3] <= 40) {
+        pass1Bg[idx] = 1;
+        data[idx * 4 + 3] = 0;
+      }
     }
+
+    const pass2Bg = new Uint8Array(pass1Bg);
+    // 2A: Choke outermost 1px fringe that touches background and has any green/blue bias or partial alpha
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const idx = y * width + x;
-        if (isTransparent[idx]) continue;
+        if (pass1Bg[idx]) continue;
         const touchesBg =
-          (x > 0 && isTransparent[idx - 1]) ||
-          (x < width - 1 && isTransparent[idx + 1]) ||
-          (y > 0 && isTransparent[idx - width]) ||
-          (y < height - 1 && isTransparent[idx + width]);
+          (x > 0 && pass1Bg[idx - 1]) ||
+          (x < width - 1 && pass1Bg[idx + 1]) ||
+          (y > 0 && pass1Bg[idx - width]) ||
+          (y < height - 1 && pass1Bg[idx + width]);
         if (!touchesBg) continue;
 
         const off = idx * 4;
@@ -277,11 +283,35 @@ export function removeChromaKeyPixels(
         const b = data[off + 2];
         const primary = key === "green" ? g : b;
         const otherAvg = key === "green" ? (r + b) * 0.5 : (r + g) * 0.5;
-        if (primary > otherAvg + 2) {
-          // Neutralize green/blue tint and soften 1px boundary
-          if (key === "green") data[off + 1] = Math.min(g, Math.round(otherAvg));
-          else data[off + 2] = Math.min(b, Math.round(otherAvg));
-          data[off + 3] = Math.round(data[off + 3] * 0.5);
+        if (data[off + 3] < 230 || primary >= otherAvg - 4) {
+          data[off + 3] = 0;
+          pass2Bg[idx] = 1;
+        }
+      }
+    }
+
+    // 2B: Soften & despill the new 1px inner edge for a clean, shadow-free transition
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const idx = y * width + x;
+        if (pass2Bg[idx]) continue;
+        const touchesBg =
+          (x > 0 && pass2Bg[idx - 1]) ||
+          (x < width - 1 && pass2Bg[idx + 1]) ||
+          (y > 0 && pass2Bg[idx - width]) ||
+          (y < height - 1 && pass2Bg[idx + width]);
+        if (!touchesBg) continue;
+
+        const off = idx * 4;
+        const r = data[off];
+        const g = data[off + 1];
+        const b = data[off + 2];
+        const primary = key === "green" ? g : b;
+        const otherAvg = key === "green" ? (r + b) * 0.5 : (r + g) * 0.5;
+        if (primary > otherAvg - 4) {
+          if (key === "green") data[off + 1] = Math.min(g, Math.round(otherAvg - 2));
+          else data[off + 2] = Math.min(b, Math.round(otherAvg - 2));
+          data[off + 3] = Math.round(data[off + 3] * 0.55);
         }
       }
     }
