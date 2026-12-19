@@ -150,7 +150,7 @@ const ChromaKeyVideo: React.FC<{
             imgData.data,
             w,
             h,
-            Math.min(0.48, Math.max(0.08, strength * 0.45))
+            Math.min(0.95, Math.max(0.1, strength))
           );
         } else {
           removeChromaKeyPixels(imgData.data, keyColor, strength);

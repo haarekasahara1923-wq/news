@@ -56,23 +56,42 @@ export function removeBackgroundPixels(
   const key = keyColor ?? estimateBorderColor(data, width, height);
   const tol = Math.min(1, Math.max(0, tolerance));
 
-  // If no explicit keyColor was given and the border is clearly green/blue,
-  // run hue-based chroma keying first so uneven lighting/shadows on green/blue
-  // walls are cleanly removed without eating non-green clothing or skin.
+  // Count green/blue pixels along the border (not just median, in case top/bottom
+  // has a desk or ceiling strip) so green/blue walls are reliably detected.
   if (!keyColor) {
-    const [kr, kg, kb] = key;
-    if (kg > kr + 14 && kg > kb + 10 && kg > 45) {
+    let greenHits = 0;
+    let blueHits = 0;
+    let borderSamples = 0;
+    const sampleStep = Math.max(1, Math.floor(Math.max(width, height) / 120));
+    const checkPx = (x: number, y: number) => {
+      const i = (y * width + x) * 4;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      borderSamples++;
+      if (g > r + 8 && g > b + 6 && g > 32) greenHits++;
+      if (b > r + 8 && b > g + 6 && b > 32) blueHits++;
+    };
+    for (let x = 0; x < width; x += sampleStep) {
+      checkPx(x, 0);
+      checkPx(x, height - 1);
+    }
+    for (let y = 0; y < height; y += sampleStep) {
+      checkPx(0, y);
+      checkPx(width - 1, y);
+    }
+    if (greenHits > borderSamples * 0.18) {
       return removeChromaKeyPixels(
         data,
         "green",
-        Math.min(0.95, Math.max(0.25, tol * 1.6))
+        Math.min(0.95, Math.max(0.25, tol))
       );
     }
-    if (kb > kr + 14 && kb > kg + 10 && kb > 45) {
+    if (blueHits > borderSamples * 0.18) {
       return removeChromaKeyPixels(
         data,
         "blue",
-        Math.min(0.95, Math.max(0.25, tol * 1.6))
+        Math.min(0.95, Math.max(0.25, tol))
       );
     }
   }
@@ -187,9 +206,10 @@ export function removeChromaKeyPixels(
   strength = 0.5
 ): number {
   const s = Math.min(1, Math.max(0.05, strength));
-  // Lower threshold when strength is higher; works on shadowed green/blue walls too
-  const minDiff = Math.round(40 - s * 32); // 8..38
-  const featherSpan = 22;
+  // Tuned for both bright studio screens and muted/shadowed green/blue walls:
+  // at strength 0.4 -> minDiff ~14; at 0.2 -> ~20; at 0.8 -> ~4.
+  const minDiff = Math.round(25 - s * 23); // 2..24
+  const featherSpan = 10;
   let removed = 0;
 
   for (let i = 0; i < data.length; i += 4) {
@@ -199,13 +219,11 @@ export function removeChromaKeyPixels(
     const primary = key === "green" ? g : b;
     const otherMax = key === "green" ? Math.max(r, b) : Math.max(r, g);
     const otherAvg = key === "green" ? (r + b) * 0.5 : (r + g) * 0.5;
-    // Combine strict dominance (primary - otherMax) with chroma excess (primary - avg)
-    // so shadowed green/blue patches are keyed without touching tan/olive skin or clothes.
     const strictDiff = primary - otherMax;
     const chromaExcess = primary - otherAvg;
-    const score = strictDiff * 0.7 + chromaExcess * 0.3;
+    const score = strictDiff * 0.65 + chromaExcess * 0.35;
 
-    if (strictDiff > 4 && score > minDiff && primary > 28) {
+    if (strictDiff > 3 && score > minDiff && primary > 24) {
       if (score >= minDiff + featherSpan) {
         data[i + 3] = 0;
       } else {
