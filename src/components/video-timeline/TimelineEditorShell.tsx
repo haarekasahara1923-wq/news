@@ -267,6 +267,7 @@ export function TimelineEditorShell({
   const [showSpeedSheet, setShowSpeedSheet] = useState(false);
   const [speedDraft, setSpeedDraft] = useState<number | null>(null);
   const [showBgRemoveSheet, setShowBgRemoveSheet] = useState(false);
+  const [showSegmentDeleteBar, setShowSegmentDeleteBar] = useState(false);
   const [overlayExtendClipId, setOverlayExtendClipId] = useState<string | null>(null);
   const lastOverlayTapRef = useRef<{ clipId: string; time: number } | null>(null);
   const [typingClipId, setTypingClipId] = useState<string | null>(null);
@@ -1895,7 +1896,8 @@ export function TimelineEditorShell({
       return;
     }
     commitProject((prev) => splitClipAtTime(prev, target.id, currentSec));
-    setStatusNote(`Split "${target.name}" at ${currentSec.toFixed(1)}s`);
+    setShowSegmentDeleteBar(true);
+    setStatusNote(`Split "${target.name}" at ${currentSec.toFixed(1)}s — delete ya trim karein`);
   }, [commitProject, currentSec, selectedClipId, setStatusNote]);
 
   const handleRenderMp4 = async () => {
@@ -3544,10 +3546,12 @@ export function TimelineEditorShell({
           )}
         {selectedClip &&
           !selectedClip.locked &&
+          showSegmentDeleteBar &&
           !showSpeedSheet &&
           !overlayExtendClipId &&
           !typingClipId &&
-          !showTextStyleClipId && (
+          !showTextStyleClipId &&
+          !showBgRemoveSheet && (
           <div className="absolute bottom-full left-0 right-0 z-30 flex items-center justify-center gap-1.5 border-t border-slate-700 bg-slate-900/95 px-2 py-1 text-[10px] font-semibold">
             {(() => {
               const c = selectedClip;
@@ -3564,6 +3568,7 @@ export function TimelineEditorShell({
                         cutRangeFromClip(prev, c.id, c.startSec, currentSec)
                       );
                       seekToSec(c.startSec);
+                      setShowSegmentDeleteBar(false);
                       setStatusNote("Red line se pehle ka hissa delete hua");
                     }}
                     className="inline-flex items-center gap-1 rounded-full bg-rose-600/80 px-2.5 py-1 text-white disabled:opacity-35"
@@ -3577,6 +3582,7 @@ export function TimelineEditorShell({
                     onClick={() => {
                       commitProject((prev) => deleteClip(prev, c.id, true));
                       setSelectedClipId(null);
+                      setShowSegmentDeleteBar(false);
                       setStatusNote(`Deleted "${c.name}"`);
                     }}
                     className="inline-flex items-center gap-1 rounded-full bg-rose-700 px-2.5 py-1 text-white"
@@ -3593,6 +3599,7 @@ export function TimelineEditorShell({
                         cutRangeFromClip(prev, c.id, currentSec, cEnd)
                       );
                       seekToSec(currentSec);
+                      setShowSegmentDeleteBar(false);
                       setStatusNote("Red line ke baad ka hissa delete hua");
                     }}
                     className="inline-flex items-center gap-1 rounded-full bg-rose-600/80 px-2.5 py-1 text-white disabled:opacity-35"
@@ -3603,9 +3610,9 @@ export function TimelineEditorShell({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setSelectedClipId(null)}
+                    onClick={() => setShowSegmentDeleteBar(false)}
                     className="rounded-full bg-slate-800 p-1 text-slate-300"
-                    title="Deselect"
+                    title="Close"
                   >
                     <X className="h-3 w-3" />
                   </button>

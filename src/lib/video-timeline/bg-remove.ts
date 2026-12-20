@@ -126,9 +126,9 @@ export function removeBackgroundPixels(
       visited.fill(0, 0, total);
       let qh = 0;
       let qt = 0;
-      const marginX = Math.round(width * 0.14);
-      const marginY = Math.round(height * 0.14);
-      const maxEdgeDistSq = (36 + tol * 36) ** 2;
+      const marginX = Math.round(width * 0.2);
+      const marginY = Math.round(height * 0.16);
+      const maxEdgeDistSq = (40 + tol * 40) ** 2;
       const trySeed = (sx: number, sy: number) => {
         const idx = sy * width + sx;
         if (visited[idx] || data[idx * 4 + 3] <= 20) return;
@@ -136,14 +136,14 @@ export function removeBackgroundPixels(
         q[qt++] = idx;
       };
       for (let x = 0; x < width; x++) trySeed(x, 0);
-      for (let y = 0; y < Math.round(height * 0.88); y++) {
+      for (let y = 0; y < Math.round(height * 0.9); y++) {
         trySeed(0, y);
         trySeed(width - 1, y);
       }
-      // Also catch bright white/grey wall glare speckles strictly inside the outer 14% margins
+      // Catch bright white/grey/pale-blue wall glare pixels inside the outer 20% margins
       // so H.264 noise on the edge never blinks frame-to-frame.
       let extraRemoved = 0;
-      for (let y = 0; y < Math.round(height * 0.88); y++) {
+      for (let y = 0; y < Math.round(height * 0.9); y++) {
         for (let x = 0; x < width; x++) {
           if (x >= marginX && x <= width - marginX && y >= marginY) continue;
           const idx = y * width + x;
@@ -154,7 +154,7 @@ export function removeBackgroundPixels(
           const b = data[off + 2];
           const mx = Math.max(r, g, b);
           const mn = Math.min(r, g, b);
-          if (mx > 140 && mx - mn < 45) {
+          if (mx > 115 && mx - mn < 55) {
             data[off + 3] = 0;
             visited[idx] = 1;
             extraRemoved++;
@@ -189,6 +189,23 @@ export function removeBackgroundPixels(
           if (dr * dr + dg * dg + db * db <= maxEdgeDistSq) {
             visited[n] = 1;
             q[qt++] = n;
+          }
+        }
+      }
+      // Despeckle isolated 1-2px noise dots inside the outer 20% margins
+      for (let y = 1; y < Math.round(height * 0.9) - 1; y++) {
+        for (let x = 1; x < width - 1; x++) {
+          if (x >= marginX && x <= width - marginX && y >= marginY) continue;
+          const idx = y * width + x;
+          if (data[idx * 4 + 3] <= 20) continue;
+          let solidNeighbors = 0;
+          if (data[(idx - 1) * 4 + 3] > 20) solidNeighbors++;
+          if (data[(idx + 1) * 4 + 3] > 20) solidNeighbors++;
+          if (data[(idx - width) * 4 + 3] > 20) solidNeighbors++;
+          if (data[(idx + width) * 4 + 3] > 20) solidNeighbors++;
+          if (solidNeighbors <= 1) {
+            data[idx * 4 + 3] = 0;
+            extraRemoved++;
           }
         }
       }
