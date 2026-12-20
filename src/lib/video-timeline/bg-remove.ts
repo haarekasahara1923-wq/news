@@ -88,23 +88,69 @@ export function removeBackgroundPixels(
       checkPx(insetX2, y);
       checkPx(width - 1, y);
     }
-    if (greenHits > borderSamples * 0.08) {
-      return removeChromaKeyPixels(
+    if (greenHits > borderSamples * 0.08 || blueHits > borderSamples * 0.08) {
+      const keyName = greenHits >= blueHits ? "green" : "blue";
+      const removedChroma = removeChromaKeyPixels(
         data,
-        "green",
+        keyName,
         Math.min(0.95, Math.max(0.25, tol)),
         width,
         height
       );
-    }
-    if (blueHits > borderSamples * 0.08) {
-      return removeChromaKeyPixels(
-        data,
-        "blue",
-        Math.min(0.95, Math.max(0.25, tol)),
-        width,
-        height
-      );
+      // Also clean up non-green/non-blue outer border strips (e.g. ceiling slats / door frames)
+      // strictly within the outer 14% top/left/right margins so the subject is never touched.
+      const total = width * height;
+      const visited = new Uint8Array(total);
+      const q = new Int32Array(total);
+      let qh = 0;
+      let qt = 0;
+      const marginX = Math.round(width * 0.14);
+      const marginY = Math.round(height * 0.14);
+      const maxEdgeDistSq = (26 + tol * 28) ** 2;
+      const trySeed = (sx: number, sy: number) => {
+        const idx = sy * width + sx;
+        if (visited[idx] || data[idx * 4 + 3] <= 20) return;
+        visited[idx] = 1;
+        q[qt++] = idx;
+      };
+      for (let x = 0; x < width; x++) trySeed(x, 0);
+      for (let y = 0; y < Math.round(height * 0.85); y++) {
+        trySeed(0, y);
+        trySeed(width - 1, y);
+      }
+      let extraRemoved = 0;
+      while (qh < qt) {
+        const idx = q[qh++];
+        const x = idx % width;
+        const y = (idx - x) / width;
+        const off = idx * 4;
+        const r = data[off];
+        const g = data[off + 1];
+        const b = data[off + 2];
+        data[off + 3] = 0;
+        extraRemoved++;
+        const neighbors = [
+          x > 0 ? idx - 1 : -1,
+          x < width - 1 ? idx + 1 : -1,
+          y > 0 ? idx - width : -1,
+          y < height - 1 ? idx + width : -1,
+        ];
+        for (const n of neighbors) {
+          if (n < 0 || visited[n] || data[n * 4 + 3] <= 20) continue;
+          const nx = n % width;
+          const ny = (n - nx) / width;
+          if (nx >= marginX && nx <= width - marginX && ny >= marginY) continue;
+          const noff = n * 4;
+          const dr = data[noff] - r;
+          const dg = data[noff + 1] - g;
+          const db = data[noff + 2] - b;
+          if (dr * dr + dg * dg + db * db <= maxEdgeDistSq) {
+            visited[n] = 1;
+            q[qt++] = n;
+          }
+        }
+      }
+      return removedChroma + extraRemoved;
     }
   }
 
@@ -220,9 +266,9 @@ export function removeChromaKeyPixels(
   height?: number
 ): number {
   const s = Math.min(1, Math.max(0.05, strength));
-  // Tuned for shadowed arm-gaps and edge halos without touching skin/tan clothes:
-  // at strength 0.4 -> minDiff ~13; at 0.5 -> ~11; at 0.8 -> ~5.
-  const minDiff = Math.round(21 - s * 19); // 2..20
+  // Tuned for shadowed green/blue walls & top shadow bands without touching skin/tan clothes:
+  // at strength 0.5 -> minDiff ~9; at 0.35 -> ~12; at 0.8 -> ~4.
+  const minDiff = Math.round(17 - s * 15); // 2..16
   const featherSpan = 9;
   let removed = 0;
 
