@@ -110,7 +110,7 @@ export function removeBackgroundPixels(
       checkPx(insetX2, y);
       checkPx(width - 1, y);
     }
-    if (greenHits > borderSamples * 0.08 || blueHits > borderSamples * 0.08) {
+    if (greenHits > borderSamples * 0.04 || blueHits > borderSamples * 0.04) {
       const keyName = greenHits >= blueHits ? "green" : "blue";
       const removedChroma = removeChromaKeyPixels(
         data,
@@ -119,16 +119,16 @@ export function removeBackgroundPixels(
         width,
         height
       );
-      // Also clean up non-green/non-blue outer border strips (e.g. ceiling slats / door frames)
-      // strictly within the outer 14% top/left/right margins so the subject is never touched.
+      // Clean up non-green/non-blue outer border strips (silver wall glare, ceiling slats, door frames)
+      // strictly within the outer 22% left/right and 18% top margins so the subject is never touched.
       const total = width * height;
       const { visited, queue: q } = ensureScratch(total);
       visited.fill(0, 0, total);
       let qh = 0;
       let qt = 0;
-      const marginX = Math.round(width * 0.2);
-      const marginY = Math.round(height * 0.16);
-      const maxEdgeDistSq = (40 + tol * 40) ** 2;
+      const marginX = Math.round(width * 0.22);
+      const marginY = Math.round(height * 0.18);
+      const maxEdgeDistSq = (48 + tol * 44) ** 2;
       const trySeed = (sx: number, sy: number) => {
         const idx = sy * width + sx;
         if (visited[idx] || data[idx * 4 + 3] <= 20) return;
@@ -136,14 +136,14 @@ export function removeBackgroundPixels(
         q[qt++] = idx;
       };
       for (let x = 0; x < width; x++) trySeed(x, 0);
-      for (let y = 0; y < Math.round(height * 0.9); y++) {
+      for (let y = 0; y < Math.round(height * 0.92); y++) {
         trySeed(0, y);
         trySeed(width - 1, y);
       }
-      // Catch bright white/grey/pale-blue wall glare pixels inside the outer 20% margins
-      // so H.264 noise on the edge never blinks frame-to-frame.
+      // Catch silver/grey/white wall glare inside outer 22% margins with wide, stable bounds
+      // so frame-to-frame H.264 noise never toggles pixels on/off (no blinking).
       let extraRemoved = 0;
-      for (let y = 0; y < Math.round(height * 0.9); y++) {
+      for (let y = 0; y < Math.round(height * 0.92); y++) {
         for (let x = 0; x < width; x++) {
           if (x >= marginX && x <= width - marginX && y >= marginY) continue;
           const idx = y * width + x;
@@ -154,7 +154,8 @@ export function removeBackgroundPixels(
           const b = data[off + 2];
           const mx = Math.max(r, g, b);
           const mn = Math.min(r, g, b);
-          if (mx > 115 && mx - mn < 55) {
+          // Silver/grey/white glare or pale bluish wall (not warm skin/tan jacket where r - b > 35)
+          if (mx > 85 && mx - mn < 65 && r - b < 35) {
             data[off + 3] = 0;
             visited[idx] = 1;
             extraRemoved++;
@@ -192,8 +193,8 @@ export function removeBackgroundPixels(
           }
         }
       }
-      // Despeckle isolated 1-2px noise dots inside the outer 20% margins
-      for (let y = 1; y < Math.round(height * 0.9) - 1; y++) {
+      // Despeckle isolated 1-2px noise islands inside the outer 22% margins
+      for (let y = 1; y < Math.round(height * 0.92) - 1; y++) {
         for (let x = 1; x < width - 1; x++) {
           if (x >= marginX && x <= width - marginX && y >= marginY) continue;
           const idx = y * width + x;
@@ -203,7 +204,7 @@ export function removeBackgroundPixels(
           if (data[(idx + 1) * 4 + 3] > 20) solidNeighbors++;
           if (data[(idx - width) * 4 + 3] > 20) solidNeighbors++;
           if (data[(idx + width) * 4 + 3] > 20) solidNeighbors++;
-          if (solidNeighbors <= 1) {
+          if (solidNeighbors <= 2) {
             data[idx * 4 + 3] = 0;
             extraRemoved++;
           }
