@@ -56,31 +56,39 @@ export function removeBackgroundPixels(
   const key = keyColor ?? estimateBorderColor(data, width, height);
   const tol = Math.min(1, Math.max(0, tolerance));
 
-  // Count green/blue pixels along the border (not just median, in case top/bottom
-  // has a desk or ceiling strip) so green/blue walls are reliably detected.
+  // Sample outer border + inset 10%/20% bands so dark/wooden outer edges
+  // don't hide a green/blue wall behind the speaker.
   if (!keyColor) {
     let greenHits = 0;
     let blueHits = 0;
     let borderSamples = 0;
-    const sampleStep = Math.max(1, Math.floor(Math.max(width, height) / 120));
+    const sampleStep = Math.max(1, Math.floor(Math.max(width, height) / 100));
     const checkPx = (x: number, y: number) => {
-      const i = (y * width + x) * 4;
+      const cx = Math.max(0, Math.min(width - 1, x));
+      const cy = Math.max(0, Math.min(height - 1, y));
+      const i = (cy * width + cx) * 4;
       const r = data[i];
       const g = data[i + 1];
       const b = data[i + 2];
       borderSamples++;
-      if (g > r + 8 && g > b + 6 && g > 32) greenHits++;
-      if (b > r + 8 && b > g + 6 && b > 32) blueHits++;
+      if (g > r + 6 && g > b + 4 && g > 24) greenHits++;
+      if (b > r + 6 && b > g + 4 && b > 24) blueHits++;
     };
+    const insetX1 = Math.round(width * 0.1);
+    const insetX2 = Math.round(width * 0.9);
+    const insetY1 = Math.round(height * 0.1);
     for (let x = 0; x < width; x += sampleStep) {
       checkPx(x, 0);
+      checkPx(x, insetY1);
       checkPx(x, height - 1);
     }
     for (let y = 0; y < height; y += sampleStep) {
       checkPx(0, y);
+      checkPx(insetX1, y);
+      checkPx(insetX2, y);
       checkPx(width - 1, y);
     }
-    if (greenHits > borderSamples * 0.18) {
+    if (greenHits > borderSamples * 0.08) {
       return removeChromaKeyPixels(
         data,
         "green",
@@ -89,7 +97,7 @@ export function removeBackgroundPixels(
         height
       );
     }
-    if (blueHits > borderSamples * 0.18) {
+    if (blueHits > borderSamples * 0.08) {
       return removeChromaKeyPixels(
         data,
         "blue",
@@ -100,8 +108,8 @@ export function removeBackgroundPixels(
     }
   }
 
-  // Perceptual YCbCr distance: weight color (Cb/Cr) 3x higher than brightness (Y)
-  // so lighting shadows on the background wall are removed without eating the subject.
+  // Perceptual YCbCr distance for non-green/non-blue plain backgrounds.
+  // Keep luminance (Y) weighted at 1.0 so dark hair/clothes/skin are never eaten.
   const toYCbCr = (r: number, g: number, b: number) => {
     const y = 0.299 * r + 0.587 * g + 0.114 * b;
     const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
@@ -109,15 +117,15 @@ export function removeBackgroundPixels(
     return [y, cb, cr] as const;
   };
   const [ky, kcb, kcr] = toYCbCr(key[0], key[1], key[2]);
-  const limit = tol * 180 + 10;
+  const limit = tol * 85 + 8;
   const limitSq = limit * limit;
 
   const matches = (idx: number) => {
     const off = idx * 4;
     const [py, pcb, pcr] = toYCbCr(data[off], data[off + 1], data[off + 2]);
-    const dy = (py - ky) * 0.45;
-    const dcb = (pcb - kcb) * 1.8;
-    const dcr = (pcr - kcr) * 1.8;
+    const dy = py - ky;
+    const dcb = (pcb - kcb) * 1.4;
+    const dcr = (pcr - kcr) * 1.4;
     return dy * dy + dcb * dcb + dcr * dcr <= limitSq;
   };
 
