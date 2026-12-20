@@ -128,7 +128,7 @@ export function removeBackgroundPixels(
       let qt = 0;
       const marginX = Math.round(width * 0.14);
       const marginY = Math.round(height * 0.14);
-      const maxEdgeDistSq = (26 + tol * 28) ** 2;
+      const maxEdgeDistSq = (36 + tol * 36) ** 2;
       const trySeed = (sx: number, sy: number) => {
         const idx = sy * width + sx;
         if (visited[idx] || data[idx * 4 + 3] <= 20) return;
@@ -136,11 +136,31 @@ export function removeBackgroundPixels(
         q[qt++] = idx;
       };
       for (let x = 0; x < width; x++) trySeed(x, 0);
-      for (let y = 0; y < Math.round(height * 0.85); y++) {
+      for (let y = 0; y < Math.round(height * 0.88); y++) {
         trySeed(0, y);
         trySeed(width - 1, y);
       }
+      // Also catch bright white/grey wall glare speckles strictly inside the outer 14% margins
+      // so H.264 noise on the edge never blinks frame-to-frame.
       let extraRemoved = 0;
+      for (let y = 0; y < Math.round(height * 0.88); y++) {
+        for (let x = 0; x < width; x++) {
+          if (x >= marginX && x <= width - marginX && y >= marginY) continue;
+          const idx = y * width + x;
+          const off = idx * 4;
+          if (data[off + 3] <= 20) continue;
+          const r = data[off];
+          const g = data[off + 1];
+          const b = data[off + 2];
+          const mx = Math.max(r, g, b);
+          const mn = Math.min(r, g, b);
+          if (mx > 140 && mx - mn < 45) {
+            data[off + 3] = 0;
+            visited[idx] = 1;
+            extraRemoved++;
+          }
+        }
+      }
       while (qh < qt) {
         const idx = q[qh++];
         const x = idx % width;
