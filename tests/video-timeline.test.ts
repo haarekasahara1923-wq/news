@@ -18,6 +18,10 @@ import {
   reframeVideoProject,
 } from "../src/lib/video-timeline/presets";
 import { canExportDesignForSafety } from "../src/lib/design-engine/safety";
+import {
+  removeBackgroundPixels,
+  removeChromaKeyPixels,
+} from "../src/lib/video-timeline/bg-remove";
 
 describe("video-timeline schema, ops, presets & migration", () => {
   it("returns exact dimensions for 9:16, 16:9, and 1:1", () => {
@@ -123,5 +127,79 @@ describe("video-timeline schema, ops, presets & migration", () => {
   it("blocks video export when safety check has a hard block", () => {
     expect(canExportDesignForSafety({ hasHardBlock: true }).allowed).toBe(false);
     expect(canExportDesignForSafety({ hasHardBlock: false }).allowed).toBe(true);
+  });
+
+  it("removes green screen, shadowed green, and outer strips without eating subject", () => {
+    const w = 40;
+    const h = 40;
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (y < 2) {
+          // Outer brown wooden strip at top
+          data[i] = 120;
+          data[i + 1] = 85;
+          data[i + 2] = 60;
+        } else if (x >= 14 && x <= 25 && y >= 12 && y <= 35) {
+          // Subject in center (skin + tan/brown jacket)
+          data[i] = 175;
+          data[i + 1] = 125;
+          data[i + 2] = 90;
+        } else if (x < 10) {
+          // Shadowed green wall
+          data[i] = 35;
+          data[i + 1] = 58;
+          data[i + 2] = 38;
+        } else {
+          // Lit green wall
+          data[i] = 50;
+          data[i + 1] = 135;
+          data[i + 2] = 65;
+        }
+        data[i + 3] = 255;
+      }
+    }
+
+    const removed = removeBackgroundPixels(data, w, h, 0.5);
+    expect(removed).toBeGreaterThan(200);
+
+    // Top outer strip & green walls should be transparent
+    expect(data[(0 * w + 20) * 4 + 3]).toBe(0);
+    expect(data[(20 * w + 5) * 4 + 3]).toBe(0);
+    expect(data[(20 * w + 32) * 4 + 3]).toBe(0);
+
+    // Center subject interior must remain opaque
+    expect(data[(20 * w + 20) * 4 + 3]).toBe(255);
+  });
+
+  it("chokes and despills 2px green fringe on chroma key", () => {
+    const w = 12;
+    const h = 12;
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (x >= 3 && x <= 8 && y >= 3 && y <= 8) {
+          // 6x6 subject square
+          data[i] = 140;
+          data[i + 1] = 120;
+          data[i + 2] = 100;
+        } else {
+          // Green background
+          data[i] = 40;
+          data[i + 1] = 140;
+          data[i + 2] = 50;
+        }
+        data[i + 3] = 255;
+      }
+    }
+
+    removeChromaKeyPixels(data, "green", 0.5, w, h);
+    // Green background & choked outer fringe are 0 alpha
+    expect(data[(1 * w + 1) * 4 + 3]).toBe(0);
+    expect(data[(3 * w + 3) * 4 + 3]).toBe(0);
+    // Interior of subject stays fully opaque
+    expect(data[(5 * w + 5) * 4 + 3]).toBe(255);
   });
 });
