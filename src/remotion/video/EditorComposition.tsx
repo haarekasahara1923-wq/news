@@ -130,12 +130,14 @@ const ChromaKeyVideo: React.FC<{
 
     let rafId = 0;
     let disposed = false;
+    let lastDrawMs = 0;
 
     const drawCurrent = () => {
       if (disposed || v.readyState < 2) return;
       const vw = v.videoWidth || 640;
       const vh = v.videoHeight || 360;
-      const scale = Math.min(1, 720 / Math.max(vw, vh));
+      // Use 360px max in live preview for smooth 25fps mobile playback (960px is used for MP4 export)
+      const scale = Math.min(1, 360 / Math.max(vw, vh));
       const w = Math.max(2, Math.round(vw * scale));
       const h = Math.max(2, Math.round(vh * scale));
       if (c.width !== w) c.width = w;
@@ -162,9 +164,10 @@ const ChromaKeyVideo: React.FC<{
       }
     };
 
-    const tick = () => {
+    const tick = (now: number) => {
       if (disposed) return;
-      if (!v.paused && !v.ended) {
+      if (!v.paused && !v.ended && now - lastDrawMs >= 38) {
+        lastDrawMs = now;
         drawCurrent();
       }
       rafId = window.requestAnimationFrame(tick);

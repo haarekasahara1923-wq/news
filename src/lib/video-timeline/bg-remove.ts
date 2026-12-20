@@ -11,6 +11,28 @@
 export type RGB = [number, number, number];
 export type BgRemoveMode = "auto" | "green" | "blue";
 
+let scratchTotal = 0;
+let scratchVisited = new Uint8Array(0);
+let scratchQueue = new Int32Array(0);
+let scratchPass1 = new Uint8Array(0);
+let scratchPass2 = new Uint8Array(0);
+
+function ensureScratch(total: number) {
+  if (total > scratchTotal) {
+    scratchTotal = total;
+    scratchVisited = new Uint8Array(total);
+    scratchQueue = new Int32Array(total);
+    scratchPass1 = new Uint8Array(total);
+    scratchPass2 = new Uint8Array(total);
+  }
+  return {
+    visited: scratchVisited,
+    queue: scratchQueue,
+    pass1: scratchPass1,
+    pass2: scratchPass2,
+  };
+}
+
 export function estimateBorderColor(
   data: Uint8ClampedArray,
   width: number,
@@ -100,8 +122,8 @@ export function removeBackgroundPixels(
       // Also clean up non-green/non-blue outer border strips (e.g. ceiling slats / door frames)
       // strictly within the outer 14% top/left/right margins so the subject is never touched.
       const total = width * height;
-      const visited = new Uint8Array(total);
-      const q = new Int32Array(total);
+      const { visited, queue: q } = ensureScratch(total);
+      visited.fill(0, 0, total);
       let qh = 0;
       let qt = 0;
       const marginX = Math.round(width * 0.14);
@@ -310,7 +332,8 @@ export function removeChromaKeyPixels(
   // Eliminates both the 1px H.264 compression fringe and the semi-transparent dark/green shadow halo.
   if (width && height && width * height * 4 === data.length) {
     const total = width * height;
-    const pass1Bg = new Uint8Array(total);
+    const { pass1: pass1Bg, pass2: pass2Bg } = ensureScratch(total);
+    pass1Bg.fill(0, 0, total);
     for (let idx = 0; idx < total; idx++) {
       if (data[idx * 4 + 3] <= 40) {
         pass1Bg[idx] = 1;
@@ -318,7 +341,7 @@ export function removeChromaKeyPixels(
       }
     }
 
-    const pass2Bg = new Uint8Array(pass1Bg);
+    pass2Bg.set(pass1Bg.subarray(0, total));
     // 2A: Choke outermost 1px fringe that touches background and has any green/blue bias or partial alpha
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
