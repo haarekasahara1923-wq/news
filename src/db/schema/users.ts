@@ -93,3 +93,21 @@ export const notifications = pgTable(
   },
   (table) => [index("notifications_user_read_idx").on(table.userId, table.readAt)]
 );
+
+export const oneTimeAccessCodes = pgTable(
+  "one_time_access_codes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    codeHash: varchar("code_hash", { length: 128 }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("one_time_access_codes_user_idx").on(table.userId),
+    index("one_time_access_codes_hash_idx").on(table.codeHash),
+  ]
+);

@@ -1,9 +1,10 @@
 import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { authConfig } from "./auth.config";
-import { getDb, users } from "./db";
+import { getDb, oneTimeAccessCodes, users } from "./db";
+import { hashOneTimePasscode } from "./lib/one-time-passcode";
 import { loginSchema } from "./lib/validation/auth";
 import {
   clearFailedLogins,
@@ -53,8 +54,47 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const validPassword = await bcrypt.compare(password, user.passwordHash);
         if (!validPassword) {
-          await recordFailedLogin(mobile);
-          throw new AccountStatusError("invalid_credentials");
+          const codeHash = hashOneTimePasscode(password);
+          const now = new Date();
+          const [consumed] = await db
+            .update(oneTimeAccessCodes)
+            .set({ usedAt: now })
+            .where(
+              and(
+                eq(oneTimeAccessCodes.userId, user.id),
+                eq(oneTimeAccessCodes.codeHash, codeHash),
+                isNull(oneTimeAccessCodes.usedAt),
+                gt(oneTimeAccessCodes.expiresAt, now)
+              )
+            )
+            .returning({ id: oneTimeAccessCodes.id });
+
+          if (!consumed) {
+            const [existingCode] = await db
+              .select({
+                usedAt: oneTimeAccessCodes.usedAt,
+                expiresAt: oneTimeAccessCodes.expiresAt,
+              })
+              .from(oneTimeAccessCodes)
+              .where(
+                and(
+                  eq(oneTimeAccessCodes.userId, user.id),
+                  eq(oneTimeAccessCodes.codeHash, codeHash)
+                )
+              )
+              .orderBy(desc(oneTimeAccessCodes.createdAt))
+              .limit(1);
+
+            if (existingCode?.usedAt) {
+              throw new AccountStatusError("one_time_code_used");
+            }
+            if (existingCode && existingCode.expiresAt <= now) {
+              throw new AccountStatusError("one_time_code_expired");
+            }
+
+            await recordFailedLogin(mobile);
+            throw new AccountStatusError("invalid_credentials");
+          }
         }
 
         if (user.status === "pending") {

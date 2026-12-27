@@ -6,8 +6,11 @@ import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Camera,
+  Check,
+  Copy,
   Film,
   Globe,
+  KeyRound,
   Newspaper,
   Palette,
   RotateCcw,
@@ -34,6 +37,31 @@ export function QuickActionHub({
   const [launching, setLaunching] = useState<"design" | "timeline" | null>(null);
   const [lastRoute, setLastRoute] = useState<LastEditorRoute | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [otpGenerating, setOtpGenerating] = useState(false);
+  const [otpCode, setOtpCode] = useState<string | null>(null);
+  const [otpCopied, setOtpCopied] = useState(false);
+
+  const generate8hPasscode = async () => {
+    setError(null);
+    setOtpGenerating(true);
+    setOtpCopied(false);
+    try {
+      const res = await fetch("/api/auth/one-time-passcode", {
+        method: "POST",
+      });
+      const data = (await res.json()) as { code?: string; error?: string };
+      if (!res.ok || !data.code) {
+        throw new Error(data.error || "Failed to generate 8h access code");
+      }
+      setOtpCode(data.code);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not generate 8h access code"
+      );
+    } finally {
+      setOtpGenerating(false);
+    }
+  };
 
   useEffect(() => {
     const reset = () => setLaunching(null);
@@ -135,6 +163,47 @@ export function QuickActionHub({
           <p className="mt-1 text-sm text-muted-foreground">
             Choose a studio below to start creating flyers, videos, AI news, or managing your website.
           </p>
+        </div>
+
+        <div className="flex flex-col items-start gap-2 sm:items-end">
+          <button
+            type="button"
+            disabled={otpGenerating}
+            onClick={() => void generate8hPasscode()}
+            className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-400 hover:bg-emerald-500/20 disabled:opacity-50 cursor-pointer"
+          >
+            <KeyRound className="h-4 w-4" />
+            {otpGenerating ? "Generating..." : "Generate 8h One-Time Code"}
+          </button>
+          {otpCode && (
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-card px-3 py-2 text-xs shadow-sm">
+              <span className="text-muted-foreground">Single-use 8h code:</span>
+              <code className="rounded bg-muted px-2 py-0.5 font-mono text-sm font-bold tracking-wider text-emerald-400">
+                {otpCode}
+              </code>
+              <button
+                type="button"
+                onClick={async () => {
+                  await navigator.clipboard?.writeText(otpCode).catch(() => {});
+                  setOtpCopied(true);
+                  setTimeout(() => setOtpCopied(false), 2000);
+                }}
+                className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
+              >
+                {otpCopied ? (
+                  <>
+                    <Check className="h-3 w-3" />
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3" />
+                    Copy
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

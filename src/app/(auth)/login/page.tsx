@@ -38,6 +38,14 @@ const ERROR_MESSAGES: Record<string, { hi: string; en: string }> = {
     hi: "बहुत अधिक गलत प्रयास। कृपया 15 मिनट बाद पुनः प्रयास करें।",
     en: "Too many failed attempts. Try again in 15 minutes.",
   },
+  one_time_code_used: {
+    hi: "यह सिंगल-टाइम पासकोड पहले ही इस्तेमाल हो चुका है। एडमिन से नया कोड जनरेट कराएं।",
+    en: "This single-use access code has already been used. Generate a new one from Admin.",
+  },
+  one_time_code_expired: {
+    hi: "इस सिंगल-टाइम पासकोड की 8 घंटे की अवधि समाप्त हो गई है।",
+    en: "This one-time access code has expired.",
+  },
 };
 
 function LoginFormInner() {
@@ -163,7 +171,11 @@ function LoginFormInner() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="password">{t.password}</Label>
+                <Label htmlFor="password">
+                  {locale === "hi"
+                    ? `${t.password} / 8h सिंगल-टाइम कोड`
+                    : `${t.password} / 8h One-Time Code`}
+                </Label>
                 <Input
                   id="password"
                   type="password"
