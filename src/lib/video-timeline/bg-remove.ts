@@ -14,6 +14,7 @@ export type BgRemoveMode = "auto" | "green" | "blue";
 let scratchTotal = 0;
 let scratchVisited = new Uint8Array(0);
 let scratchQueue = new Int32Array(0);
+let scratchComp = new Int32Array(0);
 let scratchPass1 = new Uint8Array(0);
 let scratchPass2 = new Uint8Array(0);
 
@@ -22,15 +23,90 @@ function ensureScratch(total: number) {
     scratchTotal = total;
     scratchVisited = new Uint8Array(total);
     scratchQueue = new Int32Array(total);
+    scratchComp = new Int32Array(total);
     scratchPass1 = new Uint8Array(total);
     scratchPass2 = new Uint8Array(total);
   }
   return {
     visited: scratchVisited,
     queue: scratchQueue,
+    comp: scratchComp,
     pass1: scratchPass1,
     pass2: scratchPass2,
   };
+}
+
+/**
+ * Remove small disconnected opaque islands (noise / glare patches) surrounded by
+ * transparent background while preserving the main subject.
+ */
+function removeSmallOpaqueIslands(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number
+): number {
+  const total = width * height;
+  if (total < 64) return 0;
+  const { visited, queue, comp } = ensureScratch(total);
+  visited.fill(0, 0, total);
+  const minIslandPx = Math.max(8, Math.min(80, Math.round(total * 0.0008)));
+  let removed = 0;
+
+  for (let start = 0; start < total; start++) {
+    if (visited[start] || data[start * 4 + 3] <= 20) continue;
+    let qh = 0;
+    let qt = 0;
+    visited[start] = 1;
+    queue[qt++] = start;
+    comp[0] = start;
+    let compLen = 1;
+
+    while (qh < qt) {
+      const idx = queue[qh++];
+      const x = idx % width;
+      const y = (idx - x) / width;
+      if (x > 0) {
+        const n = idx - 1;
+        if (!visited[n] && data[n * 4 + 3] > 20) {
+          visited[n] = 1;
+          queue[qt++] = n;
+          comp[compLen++] = n;
+        }
+      }
+      if (x < width - 1) {
+        const n = idx + 1;
+        if (!visited[n] && data[n * 4 + 3] > 20) {
+          visited[n] = 1;
+          queue[qt++] = n;
+          comp[compLen++] = n;
+        }
+      }
+      if (y > 0) {
+        const n = idx - width;
+        if (!visited[n] && data[n * 4 + 3] > 20) {
+          visited[n] = 1;
+          queue[qt++] = n;
+          comp[compLen++] = n;
+        }
+      }
+      if (y < height - 1) {
+        const n = idx + width;
+        if (!visited[n] && data[n * 4 + 3] > 20) {
+          visited[n] = 1;
+          queue[qt++] = n;
+          comp[compLen++] = n;
+        }
+      }
+    }
+
+    if (compLen < minIslandPx) {
+      for (let k = 0; k < compLen; k++) {
+        data[comp[k] * 4 + 3] = 0;
+      }
+      removed += compLen;
+    }
+  }
+  return removed;
 }
 
 export function estimateBorderColor(
@@ -193,7 +269,7 @@ export function removeBackgroundPixels(
           }
         }
       }
-      // Despeckle isolated 1-2px noise islands inside the outer 22% margins
+      // Despeckle isolated 1-2px noise islands & small disconnected patches
       for (let y = 1; y < Math.round(height * 0.92) - 1; y++) {
         for (let x = 1; x < width - 1; x++) {
           if (x >= marginX && x <= width - marginX && y >= marginY) continue;
@@ -210,40 +286,94 @@ export function removeBackgroundPixels(
           }
         }
       }
+      extraRemoved += removeSmallOpaqueIslands(data, width, height);
       return removedChroma + extraRemoved;
     }
   }
 
-  // Perceptual YCbCr distance for non-green/non-blue plain backgrounds.
-  // Keep luminance (Y) weighted at 1.0 so dark hair/clothes/skin are never eaten.
+  // Perceptual YCbCr multi-palette flood-fill for ANY non-green/non-blue background
+  // (white, dark, grey, room walls, gradients, multi-tone scenes).
   const toYCbCr = (r: number, g: number, b: number) => {
     const y = 0.299 * r + 0.587 * g + 0.114 * b;
     const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
     const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
     return [y, cb, cr] as const;
   };
-  const [ky, kcb, kcr] = toYCbCr(key[0], key[1], key[2]);
-  const limit = tol * 85 + 8;
-  const limitSq = limit * limit;
 
-  const matches = (idx: number) => {
+  const palette: Array<readonly [number, number, number]> = [];
+  const addSample = (x: number, y: number) => {
+    const off = (y * width + x) * 4;
+    if (data[off + 3] <= 20) return;
+    const sample = toYCbCr(data[off], data[off + 1], data[off + 2]);
+    for (const p of palette) {
+      const dy = sample[0] - p[0];
+      const dcb = sample[1] - p[1];
+      const dcr = sample[2] - p[2];
+      if (dy * dy + dcb * dcb + dcr * dcr < 18 * 18) return;
+    }
+    if (palette.length < 16) palette.push(sample);
+  };
+
+  if (keyColor) {
+    palette.push(toYCbCr(key[0], key[1], key[2]));
+  } else {
+    const step = Math.max(1, Math.floor(Math.max(width, height) / 32));
+    const maxSampleY = Math.max(1, Math.round(height * 0.88));
+    for (let x = 0; x < width; x += step) addSample(x, 0);
+    for (let y = 0; y < maxSampleY; y += step) {
+      addSample(0, y);
+      addSample(width - 1, y);
+    }
+    if (palette.length === 0) {
+      palette.push(toYCbCr(key[0], key[1], key[2]));
+    }
+  }
+
+  const limit = tol * 95 + 14;
+  const limitSq = limit * limit;
+  const wideLimitSq = (limit * 1.65) ** 2;
+  const localStepSq = (26 + tol * 28) ** 2;
+
+  const minPaletteDistSq = (py: number, pcb: number, pcr: number) => {
+    let best = Infinity;
+    for (let i = 0; i < palette.length; i++) {
+      const p = palette[i];
+      const dy = (py - p[0]) * 0.85;
+      const dcb = (pcb - p[1]) * 1.45;
+      const dcr = (pcr - p[2]) * 1.45;
+      const d = dy * dy + dcb * dcb + dcr * dcr;
+      if (d < best) best = d;
+    }
+    return best;
+  };
+
+  const matchesSeed = (idx: number) => {
     const off = idx * 4;
     const [py, pcb, pcr] = toYCbCr(data[off], data[off + 1], data[off + 2]);
-    const dy = py - ky;
-    const dcb = (pcb - kcb) * 1.4;
-    const dcr = (pcr - kcr) * 1.4;
-    return dy * dy + dcb * dcb + dcr * dcr <= limitSq;
+    return minPaletteDistSq(py, pcb, pcr) <= limitSq;
+  };
+
+  const matchesNeighbor = (idx: number, fromOff: number) => {
+    const off = idx * 4;
+    const [py, pcb, pcr] = toYCbCr(data[off], data[off + 1], data[off + 2]);
+    const pDist = minPaletteDistSq(py, pcb, pcr);
+    if (pDist <= limitSq) return true;
+    if (pDist > wideLimitSq) return false;
+    const dr = data[off] - data[fromOff];
+    const dg = data[off + 1] - data[fromOff + 1];
+    const db = data[off + 2] - data[fromOff + 2];
+    return dr * dr + dg * dg + db * db <= localStepSq;
   };
 
   const total = width * height;
-  const removed = new Uint8Array(total);
-  const queue = new Int32Array(total);
+  const { pass1: removed, queue } = ensureScratch(total);
+  removed.fill(0, 0, total);
   let head = 0;
   let tail = 0;
 
   const seed = (x: number, y: number) => {
     const idx = y * width + x;
-    if (!removed[idx] && matches(idx)) {
+    if (!removed[idx] && matchesSeed(idx)) {
       removed[idx] = 1;
       queue[tail++] = idx;
     }
@@ -261,57 +391,59 @@ export function removeBackgroundPixels(
     const idx = queue[head++];
     const x = idx % width;
     const y = (idx - x) / width;
+    const fromOff = idx * 4;
     if (x > 0) {
       const n = idx - 1;
-      if (!removed[n] && matches(n)) {
+      if (!removed[n] && matchesNeighbor(n, fromOff)) {
         removed[n] = 1;
         queue[tail++] = n;
       }
     }
     if (x < width - 1) {
       const n = idx + 1;
-      if (!removed[n] && matches(n)) {
+      if (!removed[n] && matchesNeighbor(n, fromOff)) {
         removed[n] = 1;
         queue[tail++] = n;
       }
     }
     if (y > 0) {
       const n = idx - width;
-      if (!removed[n] && matches(n)) {
+      if (!removed[n] && matchesNeighbor(n, fromOff)) {
         removed[n] = 1;
         queue[tail++] = n;
       }
     }
     if (y < height - 1) {
       const n = idx + width;
-      if (!removed[n] && matches(n)) {
+      if (!removed[n] && matchesNeighbor(n, fromOff)) {
         removed[n] = 1;
         queue[tail++] = n;
       }
     }
   }
 
-  const edge: number[] = [];
-  for (let idx = 0; idx < total; idx++) {
-    if (removed[idx]) continue;
-    const x = idx % width;
-    const y = (idx - x) / width;
-    if (
-      (x > 0 && removed[idx - 1]) ||
-      (x < width - 1 && removed[idx + 1]) ||
-      (y > 0 && removed[idx - width]) ||
-      (y < height - 1 && removed[idx + width])
-    ) {
-      edge.push(idx);
-    }
-  }
   for (let idx = 0; idx < total; idx++) {
     if (removed[idx]) data[idx * 4 + 3] = 0;
   }
-  for (const idx of edge) {
-    data[idx * 4 + 3] = Math.min(data[idx * 4 + 3], 150);
+
+  // Soft 1px edge feathering on remaining subject boundary
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = y * width + x;
+      if (removed[idx]) continue;
+      if (
+        (x > 0 && removed[idx - 1]) ||
+        (x < width - 1 && removed[idx + 1]) ||
+        (y > 0 && removed[idx - width]) ||
+        (y < height - 1 && removed[idx + width])
+      ) {
+        data[idx * 4 + 3] = Math.min(data[idx * 4 + 3], 170);
+      }
+    }
   }
-  return tail;
+
+  const islandRemoved = removeSmallOpaqueIslands(data, width, height);
+  return tail + islandRemoved;
 }
 
 /**

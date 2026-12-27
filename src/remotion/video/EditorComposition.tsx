@@ -116,6 +116,12 @@ const ChromaKeyVideo: React.FC<{
   const lastTargetRef = useRef<number | null>(null);
   const pauseTimerRef = useRef<number | null>(null);
   const keyOptsRef = useRef({ keyColor, strength });
+  const prevMaskRef = useRef<{
+    w: number;
+    h: number;
+    alpha: Uint8Array;
+    luma: Uint8Array;
+  } | null>(null);
 
   useEffect(() => {
     keyOptsRef.current = { keyColor, strength };
@@ -158,6 +164,43 @@ const ChromaKeyVideo: React.FC<{
         } else {
           removeChromaKeyPixels(imgData.data, kc, st, w, h);
         }
+
+        // Temporal alpha stabilization: prevent H.264 frame-to-frame noise from blinking patches
+        const totalPx = w * h;
+        const d = imgData.data;
+        const prev = prevMaskRef.current;
+        if (prev && prev.w === w && prev.h === h) {
+          for (let idx = 0; idx < totalPx; idx++) {
+            const off = idx * 4;
+            const lum = Math.round(
+              0.299 * d[off] + 0.587 * d[off + 1] + 0.114 * d[off + 2]
+            );
+            const a = d[off + 3];
+            if (Math.abs(lum - prev.luma[idx]) <= 10) {
+              const pa = prev.alpha[idx];
+              if (pa <= 16 && a > 20) {
+                d[off + 3] = Math.round(pa * 0.75 + a * 0.25);
+                if (d[off + 3] <= 48) d[off + 3] = 0;
+              } else if (pa >= 200 && a <= 20) {
+                d[off + 3] = Math.round(pa * 0.65 + a * 0.35);
+              }
+            }
+            prev.luma[idx] = lum;
+            prev.alpha[idx] = d[off + 3];
+          }
+        } else {
+          const alpha = new Uint8Array(totalPx);
+          const luma = new Uint8Array(totalPx);
+          for (let idx = 0; idx < totalPx; idx++) {
+            const off = idx * 4;
+            luma[idx] = Math.round(
+              0.299 * d[off] + 0.587 * d[off + 1] + 0.114 * d[off + 2]
+            );
+            alpha[idx] = d[off + 3];
+          }
+          prevMaskRef.current = { w, h, alpha, luma };
+        }
+
         ctx.putImageData(imgData, 0, 0);
       } catch {
         setCorsFailed(true);
