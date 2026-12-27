@@ -113,7 +113,9 @@ export function transitionEffect(
   size: { width: number; height: number }
 ): EffectState {
   const e = identityEffect();
-  const q = Math.min(1, Math.max(0, p));
+  const raw = Math.min(1, Math.max(0, p));
+  // Smooth cubic ease-out so transitions decelerate naturally instead of snapping linearly
+  const q = 1 - Math.pow(1 - raw, 3);
   const inv = 1 - q;
   switch (kind) {
     case "slide":

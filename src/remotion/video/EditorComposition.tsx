@@ -830,7 +830,10 @@ const ClipVisual: React.FC<{
   }
 
   const size = { width, height };
-  const tDur = clip.transitionDurSec ?? 0.5;
+  const tDur = Math.max(
+    0.05,
+    Math.min(clip.transitionDurSec ?? 0.5, clip.durationSec * 0.45)
+  );
   const inP =
     clip.transitionIn && clip.transitionIn !== "none"
       ? Math.min(1, localSec / tDur)
@@ -839,13 +842,18 @@ const ClipVisual: React.FC<{
     clip.transitionOut && clip.transitionOut !== "none"
       ? Math.min(1, Math.max(0, clip.durationSec - localSec) / tDur)
       : 1;
-  const isTextual = clip.kind === "text" || clip.kind === "badge";
+  const isTextual =
+    clip.kind === "text" ||
+    clip.kind === "badge" ||
+    (clip.kind === "shape" && Boolean(clip.text));
+  const useTextAnim =
+    isTextual && (!clip.transitionIn || clip.transitionIn === "none");
 
   const fx = combineEffects([
     transitionEffect(clip.transitionIn, inP, size),
     transitionEffect(clip.transitionOut, outP, size),
     motionEffect(clip.motion, localSec, clip.durationSec, size),
-    isTextual ? textAnimationEffect(clip.textAnimation, localSec) : identityEffect(),
+    useTextAnim ? textAnimationEffect(clip.textAnimation, localSec) : identityEffect(),
   ]);
 
   const shId = `sh-${clip.id}`;
@@ -855,17 +863,17 @@ const ClipVisual: React.FC<{
   const filters = [
     clipFilterCss(clip),
     live.filter,
-    fx.blur > 0 ? `blur(${fx.blur}px)` : "",
+    fx.blur > 0 ? `blur(${fx.blur.toFixed(1)}px)` : "",
   ]
     .filter(Boolean)
     .join(" ");
 
   const t = clip.transform;
   const transformCss = [
-    `translate3d(${Math.round(fx.tx + live.tx)}px, ${Math.round(fx.ty + live.ty)}px, 0)`,
-    fx.rotateY ? `perspective(1200px) rotateY(${fx.rotateY}deg)` : "",
-    `scale(${fx.scale})`,
-    fx.rotate ? `rotate(${fx.rotate}deg)` : "",
+    `translate3d(${(fx.tx + live.tx).toFixed(2)}px, ${(fx.ty + live.ty).toFixed(2)}px, 0)`,
+    fx.rotateY ? `perspective(1200px) rotateY(${fx.rotateY.toFixed(2)}deg)` : "",
+    `scale(${fx.scale.toFixed(4)})`,
+    fx.rotate ? `rotate(${fx.rotate.toFixed(2)}deg)` : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -884,6 +892,7 @@ const ClipVisual: React.FC<{
         position: "absolute",
         inset: 0,
         pointerEvents: "none",
+        willChange: "transform, opacity",
         opacity: fx.opacity * live.opacityMul,
         transform: transformCss,
         transformOrigin: `${t.x + t.width / 2}px ${t.y + t.height / 2}px`,
