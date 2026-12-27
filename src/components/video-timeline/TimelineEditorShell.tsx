@@ -1141,7 +1141,7 @@ export function TimelineEditorShell({
           clips: [...prev.clips, clip],
         })
       );
-      selectClip(id);
+      selectClip(id, true, true);
       setStatusNote(`Added ${shapeType} shape at ${clip.startSec.toFixed(1)}s`);
     },
     [commitProject, currentSec, selectClip, setStatusNote]
@@ -5239,6 +5239,8 @@ function ClipInspector({
   const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const [tab, setTab] = useState<"basic" | "pos" | "fx" | "audio">("basic");
   const [translating, setTranslating] = useState<"en" | "hi" | null>(null);
+  const [shapeImgUploading, setShapeImgUploading] = useState(false);
+  const [shapeImgErr, setShapeImgErr] = useState<string | null>(null);
 
   const handleTranslateClipText = async (targetLang: "en" | "hi") => {
     if (!clip || !clip.text.trim()) return;
@@ -5849,6 +5851,232 @@ function ClipInspector({
                 className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800 p-0.5"
               />
             </label>
+          </div>
+
+          {/* Text inside Shape */}
+          <div className="space-y-1.5 border-t border-slate-800 pt-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Text Inside Shape
+            </span>
+            <textarea
+              rows={2}
+              value={clip.text ?? ""}
+              onChange={(e) => onUpdate({ text: e.target.value })}
+              placeholder="Shape ke andar likhne ke liye text type karein..."
+              className="w-full rounded border border-slate-700 bg-slate-800 p-2 text-xs text-white placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
+            />
+            <div className="grid grid-cols-3 gap-2">
+              <label className="block space-y-1">
+                <span className="text-slate-400">Text Color</span>
+                <input
+                  type="color"
+                  value={clip.bgColor || "#ffffff"}
+                  onChange={(e) => onUpdate({ bgColor: e.target.value })}
+                  className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-800 p-0.5"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-slate-400">Font Size</span>
+                <input
+                  type="number"
+                  min={10}
+                  max={140}
+                  value={clip.fontSize ?? 28}
+                  onChange={(e) =>
+                    onUpdate({
+                      fontSize: Math.max(10, Math.min(140, Number(e.target.value) || 28)),
+                    })
+                  }
+                  className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-slate-400">Align</span>
+                <select
+                  value={clip.align ?? "center"}
+                  onChange={(e) =>
+                    onUpdate({
+                      align: e.target.value as "left" | "center" | "right",
+                    })
+                  }
+                  className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-white"
+                >
+                  <option value="left">Left</option>
+                  <option value="center">Center</option>
+                  <option value="right">Right</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          {/* Image inside Shape & Reposition */}
+          <div className="space-y-2 border-t border-slate-800 pt-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Image Inside Shape
+              </span>
+              {clip.sourceUrl && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdate({
+                      sourceUrl: "",
+                      proxyUrl: "",
+                      focalPoint: { x: 0.5, y: 0.5 },
+                    })
+                  }
+                  className="rounded bg-rose-900/60 px-2 py-0.5 text-[10px] text-rose-200 hover:bg-rose-800"
+                >
+                  Remove Image
+                </button>
+              )}
+            </div>
+            <label className="flex w-full cursor-pointer items-center justify-center rounded bg-slate-800 py-1.5 text-xs font-medium text-sky-300 hover:bg-slate-700">
+              {shapeImgUploading
+                ? "Uploading image..."
+                : clip.sourceUrl
+                  ? "Change Image in Shape"
+                  : "Add Image Inside Shape"}
+              <input
+                type="file"
+                accept="image/*"
+                disabled={shapeImgUploading}
+                className="sr-only"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!f) return;
+                  setShapeImgUploading(true);
+                  setShapeImgErr(null);
+                  try {
+                    const up = await uploadFileToCloudinary({ file: f });
+                    onUpdate({
+                      sourceUrl: up.secureUrl,
+                      proxyUrl: up.secureUrl,
+                      focalPoint: clip.focalPoint ?? { x: 0.5, y: 0.5 },
+                    });
+                  } catch (err) {
+                    setShapeImgErr(
+                      err instanceof Error ? err.message : "Image upload failed"
+                    );
+                  } finally {
+                    setShapeImgUploading(false);
+                  }
+                }}
+              />
+            </label>
+            {shapeImgErr && (
+              <p className="text-[11px] text-rose-400">{shapeImgErr}</p>
+            )}
+            {clip.sourceUrl && (
+              <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950/60 p-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-300">
+                    Reposition Image (drag or use sliders)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onUpdate({ focalPoint: { x: 0.5, y: 0.5 } })}
+                    className="rounded bg-slate-800 px-2 py-0.5 text-[10px] text-sky-300 hover:bg-slate-700"
+                  >
+                    Center
+                  </button>
+                </div>
+                <div
+                  className="relative h-24 w-full cursor-crosshair overflow-hidden rounded border border-slate-700 bg-slate-900 touch-none"
+                  onPointerDown={(e) => {
+                    const el = e.currentTarget;
+                    el.setPointerCapture(e.pointerId);
+                    const apply = (clientX: number, clientY: number) => {
+                      const rect = el.getBoundingClientRect();
+                      const nx = Math.max(
+                        0,
+                        Math.min(1, (clientX - rect.left) / Math.max(1, rect.width))
+                      );
+                      const ny = Math.max(
+                        0,
+                        Math.min(1, (clientY - rect.top) / Math.max(1, rect.height))
+                      );
+                      onUpdate({
+                        focalPoint: {
+                          x: Number(nx.toFixed(2)),
+                          y: Number(ny.toFixed(2)),
+                        },
+                      });
+                    };
+                    apply(e.clientX, e.clientY);
+                    const onMove = (ev: PointerEvent) => apply(ev.clientX, ev.clientY);
+                    const onUp = () => {
+                      el.removeEventListener("pointermove", onMove);
+                      el.removeEventListener("pointerup", onUp);
+                      el.removeEventListener("pointercancel", onUp);
+                    };
+                    el.addEventListener("pointermove", onMove);
+                    el.addEventListener("pointerup", onUp);
+                    el.addEventListener("pointercancel", onUp);
+                  }}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={clip.sourceUrl}
+                    alt="Shape fill"
+                    className="h-full w-full object-cover opacity-75 pointer-events-none"
+                    style={{
+                      objectPosition: `${Math.round((clip.focalPoint?.x ?? 0.5) * 100)}% ${Math.round((clip.focalPoint?.y ?? 0.5) * 100)}%`,
+                    }}
+                  />
+                  <div
+                    className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-amber-500 shadow"
+                    style={{
+                      left: `${Math.round((clip.focalPoint?.x ?? 0.5) * 100)}%`,
+                      top: `${Math.round((clip.focalPoint?.y ?? 0.5) * 100)}%`,
+                    }}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <label className="space-y-0.5">
+                    <span className="text-slate-400">
+                      Horizontal ({Math.round((clip.focalPoint?.x ?? 0.5) * 100)}%)
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={Math.round((clip.focalPoint?.x ?? 0.5) * 100)}
+                      onChange={(e) =>
+                        onUpdate({
+                          focalPoint: {
+                            x: Number(e.target.value) / 100,
+                            y: clip.focalPoint?.y ?? 0.5,
+                          },
+                        })
+                      }
+                      className="w-full"
+                    />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="text-slate-400">
+                      Vertical ({Math.round((clip.focalPoint?.y ?? 0.5) * 100)}%)
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={Math.round((clip.focalPoint?.y ?? 0.5) * 100)}
+                      onChange={(e) =>
+                        onUpdate({
+                          focalPoint: {
+                            x: clip.focalPoint?.x ?? 0.5,
+                            y: Number(e.target.value) / 100,
+                          },
+                        })
+                      }
+                      className="w-full"
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

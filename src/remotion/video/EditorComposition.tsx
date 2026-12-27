@@ -624,6 +624,9 @@ const ClipVisualInner: React.FC<{
       );
     }
     const shapeClip = shapeClipPath(st);
+    const fx = Math.round((clip.focalPoint?.x ?? 0.5) * 100);
+    const fy = Math.round((clip.focalPoint?.y ?? 0.5) * 100);
+    const shapeTextAlign = clip.align || "center";
     return (
       <div
         style={{
@@ -635,6 +638,7 @@ const ClipVisualInner: React.FC<{
           opacity,
           backgroundColor: clip.fill || "#EF4444",
           clipPath: shapeClip,
+          overflow: "hidden",
           borderRadius:
             !shapeClip && st === "rect" ? clip.cornerRadius ?? 12 : undefined,
           border:
@@ -643,7 +647,50 @@ const ClipVisualInner: React.FC<{
               : undefined,
           transform: `scale(${scale}) rotate(${clip.transform.rotation}deg)`,
         }}
-      />
+      >
+        {clip.sourceUrl ? (
+          <Img
+            src={clip.sourceUrl}
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              objectPosition: `${fx}% ${fy}%`,
+              display: "block",
+            }}
+          />
+        ) : null}
+        {clip.text ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent:
+                shapeTextAlign === "left"
+                  ? "flex-start"
+                  : shapeTextAlign === "right"
+                    ? "flex-end"
+                    : "center",
+              padding: 12,
+              textAlign: shapeTextAlign,
+              color: clip.bgColor || "#FFFFFF",
+              fontSize: clip.fontSize || 28,
+              fontFamily: clip.fontFamily || "Noto Sans Devanagari",
+              fontWeight: clip.fontWeight || "700",
+              lineHeight: 1.25,
+              wordBreak: "break-word",
+              whiteSpace: "pre-wrap",
+              textShadow: clip.sourceUrl
+                ? "0 2px 6px rgba(0,0,0,0.85)"
+                : undefined,
+            }}
+          >
+            {clip.text}
+          </div>
+        ) : null}
+      </div>
     );
   }
 
