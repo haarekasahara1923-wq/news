@@ -449,6 +449,7 @@ export function TimelineEditorShell({
   const addQuickClipRef = useRef<
     ((kind: "text" | "badge" | "subtitle" | "blur") => void) | null
   >(null);
+  const splitSelectedAtPlayheadRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     fetch("/api/admin/gallery")
@@ -1339,6 +1340,9 @@ export function TimelineEditorShell({
       } else if (key === "l") {
         e.preventDefault();
         seekToSec(currentSec + 1);
+      } else if (e.key === "AudioVolumeDown" || e.code === "AudioVolumeDown") {
+        e.preventDefault();
+        splitSelectedAtPlayheadRef.current?.();
       } else if (match(e, "split") && selectedClipId) {
         e.preventDefault();
         commitProject((prev) => splitClipAtTime(prev, selectedClipId, currentSec));
@@ -1380,13 +1384,18 @@ export function TimelineEditorShell({
     const onWindowBlur = () => {
       if (holdTrimRef.current) finishHoldTrim();
     };
+    const onVolumeCut = () => {
+      splitSelectedAtPlayheadRef.current?.();
+    };
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("keyup", onKeyUp, true);
     window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("goonj:volume-cut", onVolumeCut);
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("keyup", onKeyUp, true);
       window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("goonj:volume-cut", onVolumeCut);
     };
   }, [
     shortcuts,
@@ -1956,6 +1965,10 @@ export function TimelineEditorShell({
     setShowSegmentDeleteBar(true);
     setStatusNote(`Split "${target.name}" at ${currentSec.toFixed(1)}s — delete ya trim karein`);
   }, [commitProject, currentSec, selectedClipId, setStatusNote]);
+
+  useEffect(() => {
+    splitSelectedAtPlayheadRef.current = handleSplitAtPlayhead;
+  }, [handleSplitAtPlayhead]);
 
   const handleRenderMp4 = async (quality: ExportQuality = exportQuality) => {
     if (!videoProjectId || !project) return;

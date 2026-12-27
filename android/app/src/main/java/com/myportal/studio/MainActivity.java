@@ -6,6 +6,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
+import android.view.KeyEvent;
 import android.webkit.CookieManager;
 import android.webkit.URLUtil;
 import android.widget.Toast;
@@ -45,6 +46,25 @@ public class MainActivity extends BridgeActivity {
                 }
             });
         }
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && this.bridge != null && this.bridge.getWebView() != null) {
+            String url = this.bridge.getWebView().getUrl();
+            if (url != null && url.contains("/timeline")) {
+                if (event.getRepeatCount() == 0) {
+                    this.bridge.getWebView().post(() ->
+                        this.bridge.getWebView().evaluateJavascript(
+                            "window.dispatchEvent(new CustomEvent('goonj:volume-cut'));",
+                            null
+                        )
+                    );
+                }
+                return true;
+            }
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     private void requestMediaPermissionsIfNeeded() {
