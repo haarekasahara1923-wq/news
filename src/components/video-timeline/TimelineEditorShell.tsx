@@ -4690,6 +4690,9 @@ export function TimelineEditorShell({
           setShowRecent(false);
           void switchToRecord(row);
         }}
+        onRenameCurrent={(newTitle: string) => {
+          patchMeta({ title: newTitle });
+        }}
       />
       <ExportQualityModal
         open={showExportQuality}

@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { FilePlus2, Film, FolderOpen, Search, Sparkles, Trash2, X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Check, FilePlus2, Film, FolderOpen, MoreVertical, Pencil, Search, Sparkles, Trash2, X } from "lucide-react";
 import {
   EXPORT_QUALITY_LIST,
   getExportDimensions,
@@ -165,6 +165,7 @@ export function RecentVideosModal(props: {
   currentId: string | null;
   onClose: () => void;
   onOpen: (row: RecentVideoRow) => void;
+  onRenameCurrent?: (newTitle: string) => void;
 }) {
   if (!props.open) return null;
   return <RecentVideosModalBody {...props} />;
@@ -174,11 +175,13 @@ function RecentVideosModalBody({
   currentId,
   onClose,
   onOpen,
+  onRenameCurrent,
 }: {
   open: boolean;
   currentId: string | null;
   onClose: () => void;
   onOpen: (row: RecentVideoRow) => void;
+  onRenameCurrent?: (newTitle: string) => void;
 }) {
   const [rows, setRows] = useState<RecentVideoRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -186,16 +189,28 @@ function RecentVideosModalBody({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deleting, setDeleting] = useState(false);
   const [deletingOneId, setDeletingOneId] = useState<string | null>(null);
+  const [actionCardId, setActionCardId] = useState<string | null>(null);
+  const [renameCardId, setRenameCardId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [renaming, setRenaming] = useState(false);
   const [query, setQuery] = useState("");
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pressStartRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressClickIdRef = useRef<string | null>(null);
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    pressStartRef.current = null;
+  };
+
+  useEffect(() => {
+    return () => clearLongPress();
+  }, []);
 
   const deleteSingleProject = async (row: RecentVideoRow) => {
-    const title = rowTitle(row);
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(`Delete "${title}" from Your Work?`)
-    ) {
-      return;
-    }
     setDeletingOneId(row.id);
     setErr(null);
     try {
@@ -207,10 +222,49 @@ function RecentVideosModalBody({
       if (!res.ok) throw new Error("Failed to delete project");
       setRows((prev) => prev.filter((r) => r.id !== row.id));
       setSelectedIds((prev) => prev.filter((id) => id !== row.id));
+      if (actionCardId === row.id) setActionCardId(null);
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : "Delete failed");
     } finally {
       setDeletingOneId(null);
+    }
+  };
+
+  const saveRenameProject = async (row: RecentVideoRow) => {
+    const trimmed = renameValue.trim();
+    if (!trimmed) {
+      setErr("Project name cannot be empty");
+      return;
+    }
+    setRenaming(true);
+    setErr(null);
+    try {
+      const prevMeta = (row.json?.meta ?? {}) as Record<string, unknown>;
+      const nextJson = {
+        ...row.json,
+        meta: {
+          ...prevMeta,
+          title: trimmed,
+        },
+      };
+      const res = await fetch(`/api/video-projects/${row.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ json: nextJson }),
+      });
+      if (!res.ok) throw new Error("Failed to rename project");
+      setRows((prev) =>
+        prev.map((r) => (r.id === row.id ? { ...r, json: nextJson } : r))
+      );
+      if (row.id === currentId) {
+        onRenameCurrent?.(trimmed);
+      }
+      setRenameCardId(null);
+      setActionCardId(null);
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Rename failed");
+    } finally {
+      setRenaming(false);
     }
   };
 
@@ -257,7 +311,7 @@ function RecentVideosModalBody({
               Your Work Library (Recent 50)
             </h2>
             <p className="text-[11px] text-slate-400">
-              Select any project to open it directly on the timeline for editing
+              Tap to open • Long press (or right-click / ⋮) to Rename or Delete
             </p>
           </div>
           <button
@@ -351,15 +405,47 @@ function RecentVideosModalBody({
         )}
 
         {!loading && !err && visibleRows.length > 0 && (
-          <div className="grid max-h-[65vh] grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3">
+          <div className="grid max-h-[65vh] grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3 md:grid-cols-4">
             {visibleRows.map((row, i) => {
               const isCurrent = row.id === currentId;
               const checked = selectedIds.includes(row.id);
               const preview = extractProjectPreview(row);
+              const showActions = actionCardId === row.id;
+              const isRenaming = renameCardId === row.id;
               return (
                 <div
                   key={row.id}
-                  className={`group relative flex flex-col overflow-hidden rounded-xl border transition ${
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setRenameCardId(null);
+                    setActionCardId(row.id);
+                  }}
+                  onPointerDown={(e) => {
+                    if (isRenaming || showActions) return;
+                    if (e.button !== 0 && e.pointerType === "mouse") return;
+                    pressStartRef.current = { x: e.clientX, y: e.clientY };
+                    clearLongPress();
+                    pressStartRef.current = { x: e.clientX, y: e.clientY };
+                    longPressTimerRef.current = setTimeout(() => {
+                      suppressClickIdRef.current = row.id;
+                      setRenameCardId(null);
+                      setActionCardId(row.id);
+                    }, 500);
+                  }}
+                  onPointerMove={(e) => {
+                    if (!pressStartRef.current) return;
+                    if (
+                      Math.hypot(
+                        e.clientX - pressStartRef.current.x,
+                        e.clientY - pressStartRef.current.y
+                      ) > 10
+                    ) {
+                      clearLongPress();
+                    }
+                  }}
+                  onPointerUp={clearLongPress}
+                  onPointerCancel={clearLongPress}
+                  className={`group relative aspect-square w-full overflow-hidden rounded-xl border transition select-none ${
                     isCurrent
                       ? "border-cyan-500 bg-cyan-950/30 ring-1 ring-cyan-500/40"
                       : "border-slate-700 bg-slate-800/60 hover:border-sky-500"
@@ -368,6 +454,7 @@ function RecentVideosModalBody({
                   <input
                     type="checkbox"
                     checked={checked}
+                    onPointerDown={(e) => e.stopPropagation()}
                     onChange={(e) =>
                       setSelectedIds((prev) =>
                         e.target.checked
@@ -376,80 +463,159 @@ function RecentVideosModalBody({
                       )
                     }
                     aria-label={`Select ${rowTitle(row)}`}
-                    className="absolute left-2 top-2 z-10 h-4 w-4 cursor-pointer accent-rose-500"
+                    className="absolute left-2 top-2 z-20 h-4 w-4 cursor-pointer accent-rose-500"
                   />
+
                   <button
                     type="button"
-                    onClick={() => onOpen(row)}
-                    className="flex flex-1 flex-col text-left"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setRenameCardId(null);
+                      setActionCardId((prev) =>
+                        prev === row.id ? null : row.id
+                      );
+                    }}
+                    className="absolute right-1.5 top-1.5 z-20 rounded-full bg-black/70 p-1 text-white/90 hover:bg-slate-700"
+                    title="Rename or Delete"
+                    aria-label={`Options for ${rowTitle(row)}`}
                   >
-                    {/* Visual Preview of Real Work */}
-                    <div
-                      className="relative aspect-video w-full overflow-hidden bg-slate-950"
-                      style={{ backgroundColor: preview.backgroundColor }}
-                    >
-                      {preview.mediaKind === "image" && preview.mediaUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={preview.mediaUrl}
-                          alt={rowTitle(row)}
-                          loading="lazy"
-                          className="h-full w-full object-cover transition-transform group-hover:scale-105"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full flex-col items-center justify-center p-2 text-center">
-                          <Film className="mb-1 h-5 w-5 text-amber-300/80" />
-                          <span className="line-clamp-2 text-[11px] font-semibold text-white/90">
-                            {preview.headlineText}
-                          </span>
-                        </div>
-                      )}
+                    <MoreVertical className="h-3.5 w-3.5" />
+                  </button>
 
-                      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/85 via-black/40 to-transparent px-2 py-1 text-[10px] font-semibold text-white">
-                        <span className="rounded bg-black/60 px-1.5 py-0.5">
-                          {row.ratio}
-                        </span>
-                        <span className="rounded bg-black/60 px-1.5 py-0.5 font-mono">
-                          {formatDurationBadge(preview.durationSec)}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (suppressClickIdRef.current === row.id) {
+                        suppressClickIdRef.current = null;
+                        return;
+                      }
+                      if (showActions || isRenaming) return;
+                      onOpen(row);
+                    }}
+                    className="relative h-full w-full text-left"
+                    style={{ backgroundColor: preview.backgroundColor }}
+                  >
+                    {preview.mediaKind === "image" && preview.mediaUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={preview.mediaUrl}
+                        alt={rowTitle(row)}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full flex-col items-center justify-center p-3 text-center">
+                        <Film className="mb-1.5 h-6 w-6 text-amber-300/85" />
+                        <span className="line-clamp-3 text-[11px] font-semibold text-white/90">
+                          {preview.headlineText}
                         </span>
                       </div>
+                    )}
 
-                      {(i === 0 || isCurrent) && (
-                        <span
-                          className={`pointer-events-none absolute right-2 top-2 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase text-white ${
-                            isCurrent ? "bg-cyan-600" : "bg-emerald-600"
-                          }`}
-                        >
-                          {isCurrent ? "Open" : "Latest"}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-start justify-between gap-1 p-2">
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="truncate text-xs font-semibold text-white">
-                          {rowTitle(row)}
-                        </div>
-                        <div className="flex items-center justify-between text-[10px] text-slate-400">
-                          <span>{rowClipCount(row)} clips</span>
-                          <span>{relativeTime(row.updatedAt)}</span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={deletingOneId === row.id}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void deleteSingleProject(row);
-                        }}
-                        className="shrink-0 rounded-md bg-rose-950/70 p-1.5 text-rose-300 hover:bg-rose-700 hover:text-white disabled:opacity-50"
-                        title={`Delete ${rowTitle(row)}`}
-                        aria-label={`Delete ${rowTitle(row)}`}
+                    {(i === 0 || isCurrent) && (
+                      <span
+                        className={`pointer-events-none absolute left-8 top-2 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase text-white ${
+                          isCurrent ? "bg-cyan-600" : "bg-emerald-600"
+                        }`}
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                        {isCurrent ? "Open" : "Latest"}
+                      </span>
+                    )}
+
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/75 to-transparent p-2 pt-6">
+                      <div className="truncate text-xs font-semibold text-white">
+                        {rowTitle(row)}
+                      </div>
+                      <div className="mt-0.5 flex items-center justify-between text-[10px] text-slate-300">
+                        <span>
+                          {row.ratio} • {formatDurationBadge(preview.durationSec)}
+                        </span>
+                        <span>{relativeTime(row.updatedAt)}</span>
+                      </div>
                     </div>
                   </button>
+
+                  {/* Long-press / Right-click Action Overlay */}
+                  {showActions && (
+                    <div
+                      className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 bg-slate-950/90 p-3 backdrop-blur-sm"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {isRenaming ? (
+                        <form
+                          className="w-full space-y-2"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void saveRenameProject(row);
+                          }}
+                        >
+                          <input
+                            type="text"
+                            autoFocus
+                            value={renameValue}
+                            onChange={(e) => setRenameValue(e.target.value)}
+                            placeholder="Enter project name..."
+                            className="w-full rounded-lg border border-sky-500 bg-slate-900 px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                          />
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="submit"
+                              disabled={renaming}
+                              className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-600 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              {renaming ? "Saving..." : "Save"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRenameCardId(null);
+                                setActionCardId(null);
+                              }}
+                              className="rounded-lg bg-slate-800 px-2.5 py-1.5 text-[11px] text-slate-200 hover:bg-slate-700"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <>
+                          <div className="w-full truncate text-center text-[11px] font-semibold text-slate-300">
+                            {rowTitle(row)}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRenameValue(rowTitle(row));
+                              setRenameCardId(row.id);
+                            }}
+                            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-sky-600 py-2 text-xs font-semibold text-white hover:bg-sky-500"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            Rename
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingOneId === row.id}
+                            onClick={() => void deleteSingleProject(row)}
+                            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-rose-600 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            {deletingOneId === row.id ? "Deleting..." : "Delete"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActionCardId(null)}
+                            className="rounded-lg bg-slate-800 px-3 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
+                          >
+                            Close
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
