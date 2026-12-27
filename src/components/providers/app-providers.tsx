@@ -8,6 +8,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { useRouter } from "next/navigation";
+import { SessionProvider } from "next-auth/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { dictionaries, type Dictionary, type Locale } from "@/lib/i18n/dictionaries";
 
@@ -101,19 +102,21 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <AppContext.Provider
-        value={{
-          locale,
-          setLocale,
-          t: dictionaries[locale],
-          theme,
-          toggleTheme,
-        }}
-      >
-        {children}
-      </AppContext.Provider>
-    </QueryClientProvider>
+    <SessionProvider>
+      <QueryClientProvider client={queryClient}>
+        <AppContext.Provider
+          value={{
+            locale,
+            setLocale,
+            t: dictionaries[locale],
+            theme,
+            toggleTheme,
+          }}
+        >
+          {children}
+        </AppContext.Provider>
+      </QueryClientProvider>
+    </SessionProvider>
   );
 }
 
