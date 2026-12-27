@@ -43,14 +43,47 @@ export function QuickActionHub({
 
   useEffect(() => {
     const saved = loadLastEditorRoute();
-    if (!saved) return;
-    if (!isEditorSessionAlive()) {
-      markEditorSessionAlive();
-      router.replace(saved.url);
-      return;
+    if (saved) {
+      if (!isEditorSessionAlive()) {
+        markEditorSessionAlive();
+        router.replace(saved.url);
+        return;
+      }
+      const timer = window.setTimeout(() => setLastRoute(saved), 0);
+      return () => window.clearTimeout(timer);
     }
-    const timer = window.setTimeout(() => setLastRoute(saved), 0);
-    return () => window.clearTimeout(timer);
+
+    // Cross-device sync: if no local route exists on this device, fetch latest work for this login ID
+    let cancelled = false;
+    fetch("/api/video-projects?mine=1&limit=1", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (
+          data: {
+            videoProjects?: Array<{
+              id: string;
+              legacyProjectId?: string | null;
+              updatedAt?: string;
+              json?: { meta?: { title?: string } };
+            }>;
+          } | null
+        ) => {
+          if (cancelled) return;
+          const vp = data?.videoProjects?.[0];
+          if (!vp?.legacyProjectId) return;
+          const title = vp.json?.meta?.title?.trim() || "Video Timeline";
+          setLastRoute({
+            url: `/editor/${vp.legacyProjectId}/timeline?vp=${vp.id}`,
+            label: title,
+            savedAt: vp.updatedAt ? Date.parse(vp.updatedAt) : Date.now(),
+          });
+        }
+      )
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, [router]);
 
   const openEditorMode = async (mode: "design" | "timeline") => {

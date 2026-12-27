@@ -23,6 +23,12 @@ export async function getVerifiedUser(): Promise<AuthenticatedUser | null> {
   if (!session?.user?.id) {
     return null;
   }
+  if (
+    session.expired ||
+    (typeof session.expiresAt === "number" && Date.now() > session.expiresAt)
+  ) {
+    return null;
+  }
 
   const db = getDb();
   const [dbUser] = await db

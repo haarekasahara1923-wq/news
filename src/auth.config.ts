@@ -3,6 +3,9 @@ import type { NextAuthConfig } from "next-auth";
 export type AppRole = "admin" | "reporter";
 export type AppUserStatus = "pending" | "active" | "blocked" | "rejected";
 
+export const SESSION_MAX_AGE_SEC = 8 * 60 * 60; // 8 hours
+export const SESSION_MAX_AGE_MS = SESSION_MAX_AGE_SEC * 1000;
+
 declare module "next-auth" {
   interface User {
     id: string;
@@ -15,6 +18,8 @@ declare module "next-auth" {
   }
 
   interface Session {
+    expiresAt?: number;
+    expired?: boolean;
     user: {
       id: string;
       name: string;
@@ -33,7 +38,7 @@ export const authConfig: NextAuthConfig = {
   },
   session: {
     strategy: "jwt",
-    maxAge: 7 * 24 * 60 * 60, // 7 days
+    maxAge: SESSION_MAX_AGE_SEC,
   },
   callbacks: {
     async jwt({ token, user, trigger, session }) {
@@ -45,6 +50,14 @@ export const authConfig: NextAuthConfig = {
         token.status = user.status;
         token.sessionVersion = user.sessionVersion;
         token.mustChangePassword = user.mustChangePassword;
+        token.loginAt = Date.now();
+        token.expired = false;
+      }
+      if (
+        typeof token.loginAt === "number" &&
+        Date.now() - token.loginAt > SESSION_MAX_AGE_MS
+      ) {
+        token.expired = true;
       }
       if (trigger === "update" && session) {
         if (typeof session.mustChangePassword === "boolean") {
@@ -57,6 +70,12 @@ export const authConfig: NextAuthConfig = {
       return token;
     },
     async session({ session, token }) {
+      const loginAt =
+        typeof token.loginAt === "number" ? token.loginAt : Date.now();
+      const expiresAt = loginAt + SESSION_MAX_AGE_MS;
+      const isExpired = Boolean(token.expired) || Date.now() > expiresAt;
+      session.expiresAt = expiresAt;
+      session.expired = isExpired;
       if (session.user) {
         session.user.id = String(token.id ?? "");
         session.user.name = String(token.name ?? "");

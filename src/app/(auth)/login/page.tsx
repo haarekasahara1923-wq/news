@@ -44,6 +44,7 @@ function LoginFormInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const isAdminMode = searchParams.get("role") === "admin";
+  const isSessionExpired = searchParams.get("reason") === "session_expired";
   const { locale, setLocale, t, theme, toggleTheme } = useApp();
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -134,6 +135,13 @@ function LoginFormInner() {
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+              {isSessionExpired && !serverError && (
+                <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-600 dark:text-amber-300">
+                  {locale === "hi"
+                    ? "8 घंटे की समय-सीमा पूरी होने पर सत्र स्वतः लॉगआउट हो गया है। कृपया पुनः लॉगिन करें।"
+                    : "Your 8-hour session has expired. Please log in again."}
+                </div>
+              )}
               {serverError && (
                 <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
                   {serverError}

@@ -14,6 +14,7 @@ import type { VideoRatio } from "@/lib/video-timeline/types";
 
 export interface RecentVideoRow {
   id: string;
+  legacyProjectId?: string | null;
   ratio: VideoRatio;
   templateId: string | null;
   updatedAt?: string | null;
@@ -326,7 +327,7 @@ function RecentVideosModalBody({
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/video-projects")
+    fetch("/api/video-projects?mine=1", { cache: "no-store" })
       .then((r) => {
         if (!r.ok) throw new Error("Could not load recent videos");
         return r.json();

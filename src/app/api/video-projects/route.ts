@@ -43,9 +43,14 @@ function authErrorResponse(error: unknown) {
 
 export async function GET(req: Request) {
   try {
-    await requireApiUser("admin");
+    const admin = await requireApiUser("admin");
     const { searchParams } = new URL(req.url);
     const legacyProjectId = searchParams.get("legacyProjectId");
+    const mine = searchParams.get("mine") === "1";
+    const rawLimit = Number(searchParams.get("limit") ?? "50");
+    const limit = Number.isFinite(rawLimit)
+      ? Math.max(1, Math.min(50, Math.round(rawLimit)))
+      : 50;
     const db = getDb();
 
     const rows = legacyProjectId
@@ -54,11 +59,18 @@ export async function GET(req: Request) {
           .from(videoProjects)
           .where(eq(videoProjects.legacyProjectId, legacyProjectId))
           .orderBy(desc(videoProjects.updatedAt))
-      : await db
-          .select()
-          .from(videoProjects)
-          .orderBy(desc(videoProjects.updatedAt))
-          .limit(50);
+      : mine
+        ? await db
+            .select()
+            .from(videoProjects)
+            .where(eq(videoProjects.createdBy, admin.id))
+            .orderBy(desc(videoProjects.updatedAt))
+            .limit(limit)
+        : await db
+            .select()
+            .from(videoProjects)
+            .orderBy(desc(videoProjects.updatedAt))
+            .limit(limit);
 
     return NextResponse.json({ videoProjects: rows });
   } catch (error) {

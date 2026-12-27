@@ -481,7 +481,8 @@ export function TimelineEditorShell({
     async function init() {
       try {
         const res = await fetch(
-          `/api/video-projects?legacyProjectId=${encodeURIComponent(legacyProjectId)}`
+          `/api/video-projects?legacyProjectId=${encodeURIComponent(legacyProjectId)}`,
+          { cache: "no-store" }
         );
         if (!res.ok) throw new Error("Failed to load video projects");
         const data = (await res.json()) as {
@@ -489,7 +490,14 @@ export function TimelineEditorShell({
         };
         if (cancelled) return;
 
-        let record: VideoProjectRecord | undefined = data.videoProjects[0];
+        const requestedVpId =
+          typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search).get("vp")
+            : null;
+        let record: VideoProjectRecord | undefined =
+          (requestedVpId
+            ? data.videoProjects.find((r) => r.id === requestedVpId)
+            : undefined) ?? data.videoProjects[0];
         if (!record) {
           const isBlank =
             typeof window !== "undefined" &&
@@ -522,7 +530,8 @@ export function TimelineEditorShell({
             : 0;
         if (
           draft?.project &&
-          (!serverUpdatedMs || (draft.savedAt ?? 0) >= serverUpdatedMs)
+          draft.videoProjectId === record.id &&
+          (!serverUpdatedMs || (draft.savedAt ?? 0) > serverUpdatedMs)
         ) {
           const draftParsed = goonjVideoProjectSchema.safeParse(draft.project);
           if (draftParsed.success) {
@@ -955,7 +964,11 @@ export function TimelineEditorShell({
   }, [saveToServer]);
 
   const switchToRecord = useCallback(
-    async (record: { id: string; json: Record<string, unknown> }) => {
+    async (record: {
+      id: string;
+      legacyProjectId?: string | null;
+      json: Record<string, unknown>;
+    }) => {
       try {
         void flushSave();
         const raw = goonjVideoProjectSchema.parse(record.json);
@@ -973,6 +986,12 @@ export function TimelineEditorShell({
         setSelectedClipId(null);
         setSavingState("idle");
         seekToSec(0);
+        const targetLegacy = record.legacyProjectId || legacyProjectId;
+        const nextUrl = `/editor/${targetLegacy}/timeline?vp=${record.id}`;
+        saveLastEditorRoute(nextUrl, parsed.meta.title || "Video Timeline");
+        if (typeof window !== "undefined") {
+          window.history.replaceState(null, "", nextUrl);
+        }
         setStatusNote(`Opened "${parsed.meta.title}"`);
       } catch (err) {
         setStatusNote(
@@ -980,7 +999,7 @@ export function TimelineEditorShell({
         );
       }
     },
-    [flushSave, seekToSec, setStatusNote]
+    [flushSave, legacyProjectId, seekToSec, setStatusNote]
   );
 
   const createNewVideo = useCallback(

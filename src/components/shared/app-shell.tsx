@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { signOut } from "next-auth/react";
+import { signOut, useSession } from "next-auth/react";
 import {
   Bell,
   Languages,
@@ -47,9 +47,27 @@ interface NotificationItem {
 export function AppShell({ user, children }: AppShellProps) {
   const pathname = usePathname();
   const queryClient = useQueryClient();
+  const { data: sessionData } = useSession();
   const { locale, setLocale, t, theme, toggleTheme } = useApp();
   const [notifOpen, setNotifOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // Enforce 8-hour session expiry on client: auto-logout when session expires
+  useEffect(() => {
+    if (!user || !sessionData) return;
+    const checkExpiry = () => {
+      const expired =
+        Boolean(sessionData.expired) ||
+        (typeof sessionData.expiresAt === "number" &&
+          Date.now() > sessionData.expiresAt);
+      if (expired) {
+        void signOut({ callbackUrl: "/login?reason=session_expired" });
+      }
+    };
+    checkExpiry();
+    const id = window.setInterval(checkExpiry, 30_000);
+    return () => window.clearInterval(id);
+  }, [user, sessionData]);
 
   const { data: notifData } = useQuery<{ notifications: NotificationItem[] }>({
     queryKey: ["notifications"],
