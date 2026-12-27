@@ -58,7 +58,7 @@ export async function GET(req: Request) {
           .select()
           .from(videoProjects)
           .orderBy(desc(videoProjects.updatedAt))
-          .limit(30);
+          .limit(50);
 
     return NextResponse.json({ videoProjects: rows });
   } catch (error) {

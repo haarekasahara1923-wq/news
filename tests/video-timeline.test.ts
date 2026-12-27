@@ -30,8 +30,8 @@ describe("video-timeline schema, ops, presets & migration", () => {
     expect(getVideoDimensions("1:1")).toEqual({ width: 1080, height: 1080 });
   });
 
-  it("builds valid GoonjVideoProject JSON for all V1-V12 templates with Devanagari matras", () => {
-    expect(VIDEO_TEMPLATE_PRESETS).toHaveLength(12);
+  it("builds valid GoonjVideoProject JSON for BLANK + all V1-V12 templates with Devanagari matras", () => {
+    expect(VIDEO_TEMPLATE_PRESETS).toHaveLength(13);
     const hindi = "क्षेत्रीय प्रशासन और ज्ञान-विज्ञान ऑडिट त्रुटि रहित";
     for (const preset of VIDEO_TEMPLATE_PRESETS) {
       const proj = buildStarterVideoProject({
@@ -41,8 +41,12 @@ describe("video-timeline schema, ops, presets & migration", () => {
       });
       const parsed = goonjVideoProjectSchema.safeParse(proj);
       expect(parsed.success).toBe(true);
-      const hl = proj.clips.find((c) => c.id === "headline-1");
-      expect(hl?.text).toBe(hindi);
+      if (preset.id === "BLANK") {
+        expect(proj.clips).toHaveLength(0);
+      } else {
+        const hl = proj.clips.find((c) => c.id === "headline-1");
+        expect(hl?.text).toBe(hindi);
+      }
     }
   });
 

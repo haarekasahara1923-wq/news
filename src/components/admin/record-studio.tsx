@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Camera,
+  ChevronLeft,
+  ChevronRight,
   Download,
   FileText,
   Film,
@@ -13,10 +15,20 @@ import {
   Play,
   RefreshCw,
   Share2,
+  SlidersHorizontal,
   Square,
   SwitchCamera,
   Video,
 } from "lucide-react";
+import {
+  clampPrompterOpacity,
+  clampPrompterSpeed,
+  computeScrollDeltaPx,
+  PROMPTER_MAX_OPACITY,
+  PROMPTER_MAX_SPEED,
+  PROMPTER_MIN_OPACITY,
+  PROMPTER_MIN_SPEED,
+} from "@/lib/teleprompter";
 import { uploadVideoToR2 } from "@/lib/upload-client";
 import {
   buildCloudinaryProxyUrl,
@@ -34,11 +46,11 @@ function formatClock(sec: number): string {
 function pickSupportedMimeType(): string {
   if (typeof MediaRecorder === "undefined") return "";
   const candidates = [
-    "video/mp4;codecs=avc1,mp4a.40.2",
-    "video/mp4",
     "video/webm;codecs=vp9,opus",
     "video/webm;codecs=vp8,opus",
     "video/webm",
+    "video/mp4;codecs=avc1,mp4a.40.2",
+    "video/mp4",
   ];
   return candidates.find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
 }
@@ -50,6 +62,8 @@ export function RecordStudio() {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const recordSegmentStartRef = useRef<number | null>(null);
+  const accumulatedMsRef = useRef<number>(0);
 
   const [facingMode, setFacingMode] = useState<"environment" | "user">(
     "environment"
@@ -78,17 +92,41 @@ export function RecordStudio() {
   );
   const [prompterRunning, setPrompterRunning] = useState(false);
   const [prompterSpeed, setPrompterSpeed] = useState(2);
-  const [prompterFont, setPrompterFont] = useState(18);
+  const [prompterFont, setPrompterFont] = useState(22);
+  const [prompterOpacity, setPrompterOpacity] = useState(15);
+  const [controlsOpen, setControlsOpen] = useState(false);
   const prompterRef = useRef<HTMLDivElement | null>(null);
+  const scrollPosRef = useRef<number>(0);
+  const swipeStartXRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!prompterRunning || editingPrompter) return;
-    const id = setInterval(() => {
-      if (prompterRef.current) {
-        prompterRef.current.scrollTop += prompterSpeed;
+    if (!prompterRunning || editingPrompter || prompterSpeed <= 0) return;
+    const el = prompterRef.current;
+    if (!el) return;
+    scrollPosRef.current = el.scrollTop;
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const step = (now: number) => {
+      const target = prompterRef.current;
+      if (!target) return;
+      const dt = now - lastTime;
+      lastTime = now;
+      const delta = computeScrollDeltaPx(prompterSpeed, dt);
+      if (delta > 0) {
+        const maxScroll = Math.max(0, target.scrollHeight - target.clientHeight);
+        if (scrollPosRef.current >= maxScroll - 0.5 && maxScroll > 0) {
+          setPrompterRunning(false);
+          return;
+        }
+        scrollPosRef.current = Math.min(maxScroll, scrollPosRef.current + delta);
+        target.scrollTop = scrollPosRef.current;
       }
-    }, 50);
-    return () => clearInterval(id);
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
   }, [prompterRunning, prompterSpeed, editingPrompter]);
 
   const stopStream = useCallback(() => {
@@ -116,21 +154,35 @@ export function RecordStudio() {
         );
         return;
       }
+      let stream: MediaStream;
+      let audioUnavailable = false;
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
+        stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: facing } },
           audio: true,
         });
-        streamRef.current = stream;
-        if (videoPreviewRef.current) {
-          videoPreviewRef.current.srcObject = stream;
-          await videoPreviewRef.current.play().catch(() => undefined);
-        }
-        setCameraReady(true);
       } catch {
-        setCameraError(
-          "Camera permission denied or no camera found. Allow camera access or use the Phone Camera buttons below."
-        );
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: facing } },
+            audio: false,
+          });
+          audioUnavailable = true;
+        } catch {
+          setCameraError(
+            "Camera permission denied or no camera found. Allow camera access or use the Phone Camera buttons below."
+          );
+          return;
+        }
+      }
+      streamRef.current = stream;
+      if (videoPreviewRef.current) {
+        videoPreviewRef.current.srcObject = stream;
+        await videoPreviewRef.current.play().catch(() => undefined);
+      }
+      setCameraReady(true);
+      if (audioUnavailable) {
+        setStatusMsg("Microphone unavailable — recording video without audio.");
       }
     },
     [stopStream]
@@ -151,29 +203,43 @@ export function RecordStudio() {
         }
         return;
       }
+      let stream: MediaStream;
+      let audioUnavailable = false;
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
+        stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: facingMode } },
           audio: true,
         });
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
+      } catch {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: facingMode } },
+            audio: false,
+          });
+          audioUnavailable = true;
+        } catch {
+          if (!cancelled) {
+            setCameraReady(false);
+            setCameraError(
+              "Camera permission denied or no camera found. Allow camera access or use the Phone Camera buttons below."
+            );
+          }
           return;
         }
-        streamRef.current = stream;
-        if (videoPreviewRef.current) {
-          videoPreviewRef.current.srcObject = stream;
-          await videoPreviewRef.current.play().catch(() => undefined);
-        }
-        setCameraError(null);
-        setCameraReady(true);
-      } catch {
-        if (!cancelled) {
-          setCameraReady(false);
-          setCameraError(
-            "Camera permission denied or no camera found. Allow camera access or use the Phone Camera buttons below."
-          );
-        }
+      }
+      if (cancelled) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      streamRef.current = stream;
+      if (videoPreviewRef.current) {
+        videoPreviewRef.current.srcObject = stream;
+        await videoPreviewRef.current.play().catch(() => undefined);
+      }
+      setCameraError(null);
+      setCameraReady(true);
+      if (audioUnavailable && !cancelled) {
+        setStatusMsg("Microphone unavailable — recording video without audio.");
       }
     }
     initCamera();
@@ -250,24 +316,67 @@ export function RecordStudio() {
   const startRecording = () => {
     const stream = streamRef.current;
     if (!stream || recordingState !== "idle") return;
+    if (typeof MediaRecorder === "undefined") {
+      setStatusMsg("Recording is not supported in this browser.");
+      return;
+    }
     chunksRef.current = [];
     setElapsedSec(0);
+    setStatusMsg(null);
+    accumulatedMsRef.current = 0;
+    recordSegmentStartRef.current = Date.now();
     const mimeType = pickSupportedMimeType();
-    const recorder = mimeType
-      ? new MediaRecorder(stream, { mimeType })
-      : new MediaRecorder(stream);
+    let recorder: MediaRecorder;
+    try {
+      recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+    } catch {
+      try {
+        recorder = new MediaRecorder(stream);
+      } catch (err) {
+        setStatusMsg(
+          err instanceof Error
+            ? `Could not start recording: ${err.message}`
+            : "Could not start recording on this device."
+        );
+        return;
+      }
+    }
 
     recorder.ondataavailable = (ev) => {
       if (ev.data.size > 0) chunksRef.current.push(ev.data);
+    };
+    recorder.onerror = () => {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      recordSegmentStartRef.current = null;
+      setRecordingState("idle");
+      setPrompterRunning(false);
+      setStatusMsg("Recording error occurred. Please try again.");
     };
     recorder.onstop = () => {
       if (timerRef.current) {
         clearInterval(timerRef.current);
         timerRef.current = null;
       }
+      if (recordSegmentStartRef.current !== null) {
+        accumulatedMsRef.current += Date.now() - recordSegmentStartRef.current;
+        recordSegmentStartRef.current = null;
+      }
+      const totalSec = Math.max(1, Math.round(accumulatedMsRef.current / 1000));
+      setRecordedDurationSec(totalSec);
+
       const actualMime = recorder.mimeType || mimeType || "video/webm";
       const ext = actualMime.includes("mp4") ? "mp4" : "webm";
       const blob = new Blob(chunksRef.current, { type: actualMime });
+      if (blob.size === 0) {
+        setRecordingState("idle");
+        setStatusMsg("Recording was empty. Please record for at least 1 second.");
+        return;
+      }
       const file = new File(
         [blob],
         `goonj-${mode}-${Date.now()}.${ext}`,
@@ -280,26 +389,40 @@ export function RecordStudio() {
       triggerDownload(file);
     };
 
-    recorderRef.current = recorder;
-    recorder.start(250);
-    setRecordingState("recording");
-    timerRef.current = setInterval(() => {
-      setElapsedSec((prev) => prev + 1);
-    }, 1000);
+    try {
+      recorderRef.current = recorder;
+      recorder.start(250);
+      setRecordingState("recording");
+      timerRef.current = setInterval(() => {
+        setElapsedSec((prev) => prev + 1);
+      }, 1000);
+    } catch (err) {
+      recordSegmentStartRef.current = null;
+      setStatusMsg(
+        err instanceof Error
+          ? `Could not start recording: ${err.message}`
+          : "Could not start recording."
+      );
+    }
   };
 
   const togglePauseRecording = () => {
     const rec = recorderRef.current;
     if (!rec) return;
-    if (recordingState === "recording") {
+    if (recordingState === "recording" && rec.state === "recording") {
       rec.pause();
+      if (recordSegmentStartRef.current !== null) {
+        accumulatedMsRef.current += Date.now() - recordSegmentStartRef.current;
+        recordSegmentStartRef.current = null;
+      }
       if (timerRef.current) {
         clearInterval(timerRef.current);
         timerRef.current = null;
       }
       setRecordingState("paused");
-    } else if (recordingState === "paused") {
+    } else if (recordingState === "paused" && rec.state === "paused") {
       rec.resume();
+      recordSegmentStartRef.current = Date.now();
       timerRef.current = setInterval(() => {
         setElapsedSec((prev) => prev + 1);
       }, 1000);
@@ -310,7 +433,6 @@ export function RecordStudio() {
   const stopRecording = () => {
     const rec = recorderRef.current;
     if (!rec || rec.state === "inactive") return;
-    setRecordedDurationSec(Math.max(1, elapsedSec));
     rec.stop();
   };
 
@@ -543,110 +665,355 @@ export function RecordStudio() {
           </div>
         )}
 
-        {/* Bottom Overlay: Prompter + Compact Controls */}
-        <div className="absolute bottom-0 left-0 right-0 z-20 bg-gradient-to-t from-black/95 via-black/70 to-transparent px-3 pt-8 pb-4 space-y-2.5">
-          {!recordedUrl && showPrompter && (
-            <div className="mx-auto max-w-2xl rounded-xl border border-white/15 bg-black/60 p-2.5 backdrop-blur-md">
-              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span className="font-semibold text-amber-300 inline-flex items-center gap-1">
-                  <FileText className="h-3 w-3" />
-                  Prompter
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
+        {/* Full-Screen Transparent Teleprompter Overlay */}
+        {!recordedUrl && showPrompter && (
+          <div
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center px-4 pt-14 pb-8 sm:px-10 transition-colors"
+            style={{
+              backgroundColor: `rgba(0, 0, 0, ${prompterOpacity / 100})`,
+            }}
+          >
+            {editingPrompter ? (
+              <div className="z-20 flex w-full max-w-2xl flex-col items-center gap-2 rounded-2xl border border-white/20 bg-black/75 p-3 backdrop-blur-md">
+                <div className="flex w-full items-center justify-between text-xs">
+                  <span className="font-semibold text-amber-300">
+                    Edit Anchor Script
+                  </span>
                   <button
                     type="button"
-                    onClick={() => {
-                      setEditingPrompter(false);
-                      setPrompterRunning((r) => !r);
-                    }}
-                    className="inline-flex items-center gap-1 rounded bg-white/15 px-2 py-0.5 font-medium text-white hover:bg-white/25"
+                    onClick={() => setEditingPrompter(false)}
+                    className="rounded-lg bg-emerald-600 px-3 py-1 font-semibold text-white hover:bg-emerald-500"
                   >
-                    {prompterRunning ? (
-                      <Pause className="h-3 w-3" />
-                    ) : (
-                      <Play className="h-3 w-3" />
-                    )}
-                    {prompterRunning ? "Pause" : "Scroll"}
+                    Done
                   </button>
-                  <label className="inline-flex items-center gap-1 text-slate-300">
-                    Spd
-                    <input
-                      type="number"
-                      min={1}
-                      max={6}
-                      value={prompterSpeed}
-                      onChange={(e) =>
-                        setPrompterSpeed(
-                          Math.max(1, Math.min(6, Number(e.target.value) || 2))
-                        )
-                      }
-                      className="w-10 rounded bg-white/10 px-1 py-0.5 text-center text-white"
-                    />
-                  </label>
-                  <label className="inline-flex items-center gap-1 text-slate-300">
-                    Aa
-                    <input
-                      type="number"
-                      min={14}
-                      max={30}
-                      value={prompterFont}
-                      onChange={(e) =>
-                        setPrompterFont(
-                          Math.max(14, Math.min(30, Number(e.target.value) || 18))
-                        )
-                      }
-                      className="w-10 rounded bg-white/10 px-1 py-0.5 text-center text-white"
-                    />
-                  </label>
+                </div>
+                <textarea
+                  rows={6}
+                  value={prompterText}
+                  onChange={(e) => setPrompterText(e.target.value)}
+                  placeholder="Yahan apni anchor script likhein ya paste karein..."
+                  className="w-full rounded-xl border border-white/20 bg-black/50 p-3 text-center text-sm text-white placeholder:text-slate-400 focus:outline-none"
+                />
+              </div>
+            ) : (
+              <div
+                ref={prompterRef}
+                onScroll={(e) => {
+                  const top = e.currentTarget.scrollTop;
+                  if (Math.abs(top - scrollPosRef.current) > 4) {
+                    scrollPosRef.current = top;
+                  }
+                }}
+                className="h-full w-full max-w-2xl overflow-y-auto overscroll-contain px-2 py-[22vh] text-center whitespace-pre-wrap font-medium leading-relaxed text-white"
+                style={{
+                  fontSize: prompterFont,
+                  textShadow: "0 2px 8px rgba(0, 0, 0, 0.95)",
+                }}
+              >
+                {prompterText ||
+                  "Script khali hai — right side controls open karke Edit par tap karein."}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Right-Middle Swipe-Left Controls Dock (avoids bottom mobile navigation overlap) */}
+        {!recordedUrl ? (
+          <div
+            className="absolute right-0 top-1/2 z-30 flex -translate-y-1/2 items-center"
+            onPointerDown={(e) => {
+              swipeStartXRef.current = e.clientX;
+            }}
+            onPointerUp={(e) => {
+              if (swipeStartXRef.current === null) return;
+              const dx = e.clientX - swipeStartXRef.current;
+              swipeStartXRef.current = null;
+              if (dx < -28) setControlsOpen(true);
+              else if (dx > 28) setControlsOpen(false);
+            }}
+            onPointerCancel={() => {
+              swipeStartXRef.current = null;
+            }}
+          >
+            {/* Always-accessible Right-Middle Edge Handle + Quick Record/Stop */}
+            <div className="flex flex-col items-center gap-2 rounded-l-2xl border border-r-0 border-white/20 bg-black/75 px-1.5 py-2.5 shadow-2xl backdrop-blur-md">
+              <button
+                type="button"
+                onClick={() => setControlsOpen((o) => !o)}
+                className="flex flex-col items-center gap-1 rounded-xl px-1.5 py-1.5 text-[10px] font-semibold text-amber-300 hover:bg-white/10"
+                title={
+                  controlsOpen
+                    ? "Close controls (or swipe right)"
+                    : "Open controls (or swipe left)"
+                }
+              >
+                {controlsOpen ? (
+                  <ChevronRight className="h-4 w-4" />
+                ) : (
+                  <ChevronLeft className="h-4 w-4" />
+                )}
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+              </button>
+
+              {recordingState === "idle" ? (
+                <button
+                  type="button"
+                  disabled={!cameraReady}
+                  onClick={() => {
+                    setEditingPrompter(false);
+                    if (showPrompter && prompterText.trim() && prompterSpeed > 0) {
+                      setPrompterRunning(true);
+                    }
+                    startRecording();
+                  }}
+                  className="flex h-11 w-11 items-center justify-center rounded-full bg-rose-600 text-white shadow-lg hover:bg-rose-500 disabled:opacity-40"
+                  title={`Record ${mode === "byte" ? "Byte" : "Video"}`}
+                >
+                  <Video className="h-5 w-5" />
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={togglePauseRecording}
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-amber-600 text-white hover:bg-amber-500"
+                    title={recordingState === "paused" ? "Resume" : "Pause"}
+                  >
+                    {recordingState === "paused" ? (
+                      <Play className="h-4 w-4" />
+                    ) : (
+                      <Pause className="h-4 w-4" />
+                    )}
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
                       setPrompterRunning(false);
-                      setEditingPrompter((v) => !v);
+                      stopRecording();
                     }}
-                    className="rounded bg-white/15 px-2 py-0.5 font-medium text-white hover:bg-white/25"
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-slate-950 shadow-lg hover:bg-slate-200"
+                    title="Stop & Save"
                   >
-                    {editingPrompter ? "Done" : "Edit"}
+                    <Square className="h-4 w-4 fill-current" />
                   </button>
+                </>
+              )}
+            </div>
+
+            {/* Expandable Controls Panel */}
+            {controlsOpen && (
+              <div className="mr-1 max-h-[75vh] w-64 space-y-2.5 overflow-y-auto rounded-2xl border border-white/20 bg-slate-950/90 p-3 text-xs text-white shadow-2xl backdrop-blur-md">
+                <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
+                  <span className="font-semibold text-amber-300 inline-flex items-center gap-1.5">
+                    <FileText className="h-3.5 w-3.5" />
+                    Studio Controls
+                  </span>
                   <button
                     type="button"
-                    onClick={() => setShowPrompter(false)}
-                    className="rounded bg-white/10 px-2 py-0.5 text-slate-300 hover:bg-white/20"
+                    onClick={() => setControlsOpen(false)}
+                    className="rounded bg-white/10 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-white/20"
                   >
                     Hide
                   </button>
                 </div>
-              </div>
 
-              {editingPrompter ? (
-                <textarea
-                  rows={3}
-                  value={prompterText}
-                  onChange={(e) => setPrompterText(e.target.value)}
-                  placeholder="Yahan apni anchor script likhein ya paste karein..."
-                  className="w-full rounded-lg border border-white/20 bg-black/60 p-2 text-xs text-white placeholder:text-slate-400 focus:outline-none"
-                />
-              ) : (
-                <div
-                  ref={prompterRef}
-                  className="max-h-28 overflow-y-auto whitespace-pre-wrap leading-snug text-white/95"
-                  style={{ fontSize: prompterFont }}
-                >
-                  {prompterText || "Script khali hai — Edit par tap karke likhein."}
+                {/* Recording Actions */}
+                <div className="flex flex-wrap gap-1.5">
+                  {recordingState === "idle" ? (
+                    <button
+                      type="button"
+                      disabled={!cameraReady}
+                      onClick={() => {
+                        setEditingPrompter(false);
+                        if (
+                          showPrompter &&
+                          prompterText.trim() &&
+                          prompterSpeed > 0
+                        ) {
+                          setPrompterRunning(true);
+                        }
+                        startRecording();
+                      }}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 font-semibold text-white hover:bg-rose-500 disabled:opacity-40"
+                    >
+                      <Video className="h-3.5 w-3.5" />
+                      Record {mode === "byte" ? "Byte" : "Video"}
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={togglePauseRecording}
+                        className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-amber-600 px-2.5 py-2 font-semibold text-white hover:bg-amber-500"
+                      >
+                        {recordingState === "paused" ? (
+                          <Play className="h-3.5 w-3.5" />
+                        ) : (
+                          <Pause className="h-3.5 w-3.5" />
+                        )}
+                        {recordingState === "paused" ? "Resume" : "Pause"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPrompterRunning(false);
+                          stopRecording();
+                        }}
+                        className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-white px-2.5 py-2 font-bold text-slate-950 hover:bg-slate-200"
+                      >
+                        <Square className="h-3 w-3 fill-current" />
+                        Stop
+                      </button>
+                    </>
+                  )}
                 </div>
-              )}
-            </div>
-          )}
 
-          {/* Controls Bar */}
-          <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-center gap-2">
-            {!recordedUrl ? (
-              <>
-                {recordingState === "idle" ? (
-                  <>
-                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white/15 px-3 py-2 text-[11px] font-medium text-white backdrop-blur hover:bg-white/25">
+                {/* Teleprompter Controls */}
+                <div className="space-y-2 rounded-xl border border-white/10 bg-white/5 p-2.5">
+                  <div className="flex items-center justify-between gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowPrompter((v) => !v)}
+                      className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
+                        showPrompter
+                          ? "bg-amber-500/20 text-amber-300"
+                          : "bg-white/10 text-slate-300"
+                      }`}
+                    >
+                      {showPrompter ? "Prompter On" : "Prompter Off"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPrompter(true);
+                        setEditingPrompter(false);
+                        setPrompterRunning((r) => !r);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md bg-white/15 px-2.5 py-1 text-[11px] font-medium hover:bg-white/25"
+                    >
+                      {prompterRunning ? (
+                        <Pause className="h-3 w-3" />
+                      ) : (
+                        <Play className="h-3 w-3" />
+                      )}
+                      {prompterRunning ? "Pause" : "Scroll"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPrompter(true);
+                        setPrompterRunning(false);
+                        setEditingPrompter((v) => !v);
+                      }}
+                      className="rounded-md bg-white/15 px-2 py-1 text-[11px] font-medium hover:bg-white/25"
+                    >
+                      {editingPrompter ? "Done" : "Edit"}
+                    </button>
+                  </div>
+
+                  {/* Speed 0-20 */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-300">Speed (0–20)</span>
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPrompterSpeed((s) => clampPrompterSpeed(s - 1))
+                          }
+                          className="rounded bg-white/10 px-1.5 py-0.5 text-white hover:bg-white/20"
+                          title="Decrease teleprompter speed"
+                        >
+                          -
+                        </button>
+                        <span className="w-7 text-center font-mono font-bold text-amber-300">
+                          {prompterSpeed}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPrompterSpeed((s) => clampPrompterSpeed(s + 1))
+                          }
+                          className="rounded bg-white/10 px-1.5 py-0.5 text-white hover:bg-white/20"
+                          title="Increase teleprompter speed"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min={PROMPTER_MIN_SPEED}
+                      max={PROMPTER_MAX_SPEED}
+                      step={1}
+                      value={prompterSpeed}
+                      onChange={(e) =>
+                        setPrompterSpeed(clampPrompterSpeed(Number(e.target.value)))
+                      }
+                      aria-label="Teleprompter speed (0-20)"
+                      className="w-full accent-amber-400"
+                    />
+                  </div>
+
+                  {/* Background Opacity 0-85% */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-300">Bg Opacity</span>
+                      <span className="font-mono font-semibold text-sky-300">
+                        {prompterOpacity}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={PROMPTER_MIN_OPACITY}
+                      max={PROMPTER_MAX_OPACITY}
+                      step={5}
+                      value={prompterOpacity}
+                      onChange={(e) =>
+                        setPrompterOpacity(
+                          clampPrompterOpacity(Number(e.target.value))
+                        )
+                      }
+                      aria-label="Teleprompter background opacity"
+                      className="w-full accent-sky-400"
+                    />
+                  </div>
+
+                  {/* Font Size */}
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-300">Text Size</span>
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPrompterFont((f) => Math.max(14, f - 2))
+                        }
+                        className="rounded bg-white/10 px-2 py-0.5 text-white hover:bg-white/20"
+                      >
+                        A-
+                      </button>
+                      <span className="w-8 text-center font-mono">
+                        {prompterFont}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPrompterFont((f) => Math.min(36, f + 2))
+                        }
+                        className="rounded bg-white/10 px-2 py-0.5 text-white hover:bg-white/20"
+                      >
+                        A+
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Native Phone Camera Shortcuts */}
+                {recordingState === "idle" && (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <label className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg bg-white/10 px-2 py-1.5 text-[11px] font-medium text-white hover:bg-white/20">
                       <Camera className="h-3.5 w-3.5 text-emerald-400" />
-                      <span>Back Cam App</span>
+                      <span>Back Cam</span>
                       <input
                         type="file"
                         accept="video/*"
@@ -659,22 +1026,7 @@ export function RecordStudio() {
                         }}
                       />
                     </label>
-                    <button
-                      type="button"
-                      disabled={!cameraReady}
-                      onClick={() => {
-                        setEditingPrompter(false);
-                        if (showPrompter && prompterText.trim()) {
-                          setPrompterRunning(true);
-                        }
-                        startRecording();
-                      }}
-                      className="inline-flex items-center gap-2 rounded-full bg-rose-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg hover:bg-rose-500 disabled:opacity-40"
-                    >
-                      <Video className="h-4 w-4" />
-                      Record {mode === "byte" ? "Byte" : "Video"}
-                    </button>
-                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white/15 px-3 py-2 text-[11px] font-medium text-white backdrop-blur hover:bg-white/25">
+                    <label className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg bg-white/10 px-2 py-1.5 text-[11px] font-medium text-white hover:bg-white/20">
                       <SwitchCamera className="h-3.5 w-3.5 text-sky-400" />
                       <span>Selfie App</span>
                       <input
@@ -689,99 +1041,51 @@ export function RecordStudio() {
                         }}
                       />
                     </label>
-                    {!showPrompter && (
-                      <button
-                        type="button"
-                        onClick={() => setShowPrompter(true)}
-                        className="inline-flex items-center gap-1 rounded-full bg-white/15 px-3 py-2 text-[11px] font-medium text-amber-300 backdrop-blur hover:bg-white/25"
-                      >
-                        <FileText className="h-3.5 w-3.5" />
-                        Prompter
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={togglePauseRecording}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-500"
-                    >
-                      {recordingState === "paused" ? (
-                        <Play className="h-4 w-4" />
-                      ) : (
-                        <Pause className="h-4 w-4" />
-                      )}
-                      {recordingState === "paused" ? "Resume" : "Pause"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPrompterRunning(false);
-                        stopRecording();
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-white px-5 py-2 text-xs font-bold text-slate-950 hover:bg-slate-200"
-                    >
-                      <Square className="h-3.5 w-3.5 fill-current" />
-                      Stop &amp; Save
-                    </button>
-                    {!showPrompter && (
-                      <button
-                        type="button"
-                        onClick={() => setShowPrompter(true)}
-                        className="inline-flex items-center gap-1 rounded-full bg-white/15 px-3 py-2 text-[11px] font-medium text-amber-300 backdrop-blur"
-                      >
-                        <FileText className="h-3.5 w-3.5" />
-                        Prompter
-                      </button>
-                    )}
-                  </>
+                  </div>
                 )}
-              </>
-            ) : (
-              <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => recordedFile && triggerDownload(recordedFile)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
-                  >
-                    <Download className="h-4 w-4" />
-                    Save to Device
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => recordedFile && shareToGallery(recordedFile)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-2 text-xs font-medium text-slate-100 hover:bg-slate-700"
-                  >
-                    <Share2 className="h-4 w-4 text-sky-400" />
-                    Share / Gallery
-                  </button>
-                  <button
-                    type="button"
-                    onClick={clearRecording}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    Record Another
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={sendingToEditor}
-                  onClick={openInVideoEditor}
-                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
-                >
-                  <Film className="h-4 w-4" />
-                  {sendingToEditor
-                    ? `Uploading ${uploadPct}%...`
-                    : "Edit in Video Editor"}
-                </button>
               </div>
             )}
           </div>
-        </div>
+        ) : (
+          /* Playback / Post-Recording Actions (safe top-below-bar position) */
+          <div className="absolute right-3 top-14 z-30 flex flex-col gap-2 rounded-2xl border border-white/15 bg-black/80 p-2.5 backdrop-blur-md">
+            <button
+              type="button"
+              onClick={() => recordedFile && triggerDownload(recordedFile)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+            >
+              <Download className="h-4 w-4" />
+              Save to Device
+            </button>
+            <button
+              type="button"
+              onClick={() => recordedFile && shareToGallery(recordedFile)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-2 text-xs font-medium text-slate-100 hover:bg-slate-700"
+            >
+              <Share2 className="h-4 w-4 text-sky-400" />
+              Share / Gallery
+            </button>
+            <button
+              type="button"
+              onClick={clearRecording}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Record Another
+            </button>
+            <button
+              type="button"
+              disabled={sendingToEditor}
+              onClick={openInVideoEditor}
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+            >
+              <Film className="h-4 w-4" />
+              {sendingToEditor
+                ? `Uploading ${uploadPct}%...`
+                : "Edit in Video Editor"}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

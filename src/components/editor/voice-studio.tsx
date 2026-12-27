@@ -15,6 +15,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { uploadFileToCloudinary } from "@/lib/upload-client";
+import {
+  clampPrompterOpacity,
+  clampPrompterSpeed,
+  computeScrollDeltaPx,
+  PROMPTER_MAX_OPACITY,
+  PROMPTER_MAX_SPEED,
+  PROMPTER_MIN_OPACITY,
+  PROMPTER_MIN_SPEED,
+} from "@/lib/teleprompter";
 
 export interface SubtitleSegment {
   startSec: number;
@@ -46,6 +55,17 @@ function formatSrtTime(sec: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")},${String(ms).padStart(3, "0")}`;
 }
 
+function pickSupportedAudioMimeType(): string {
+  if (typeof MediaRecorder === "undefined") return "";
+  const candidates = [
+    "audio/webm;codecs=opus",
+    "audio/webm",
+    "audio/mp4",
+    "audio/ogg;codecs=opus",
+  ];
+  return candidates.find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
+}
+
 export function VoiceStudio({
   projectId,
   scriptText,
@@ -62,12 +82,15 @@ export function VoiceStudio({
   const [paused, setPaused] = useState(false);
   const [level, setLevel] = useState(0);
   const [uploading, setUploading] = useState(false);
+  const [recordError, setRecordError] = useState<string | null>(null);
 
   // Teleprompter state
   const [prompterSpeed, setPrompterSpeed] = useState(2);
   const [prompterFont, setPrompterFont] = useState(18);
+  const [prompterOpacity, setPrompterOpacity] = useState(65);
   const [prompterRunning, setPrompterRunning] = useState(false);
   const prompterRef = useRef<HTMLDivElement | null>(null);
+  const scrollPosRef = useRef<number>(0);
 
   // Subtitles state
   const [segments, setSegments] = useState<SubtitleSegment[]>([]);
@@ -75,6 +98,8 @@ export function VoiceStudio({
   const [humanReviewed, setHumanReviewed] = useState(false);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const rafRef = useRef<number | null>(null);
 
@@ -101,16 +126,57 @@ export function VoiceStudio({
   }, []);
 
   useEffect(() => {
-    if (!prompterRunning) return;
-    const id = setInterval(() => {
-      if (prompterRef.current) {
-        prompterRef.current.scrollTop += prompterSpeed;
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      if (recorderRef.current && recorderRef.current.state !== "inactive") {
+        recorderRef.current.stop();
       }
-    }, 50);
-    return () => clearInterval(id);
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      audioCtxRef.current?.close().catch(() => {});
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!prompterRunning || prompterSpeed <= 0) return;
+    const el = prompterRef.current;
+    if (!el) return;
+    scrollPosRef.current = el.scrollTop;
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const step = (now: number) => {
+      const target = prompterRef.current;
+      if (!target) return;
+      const dt = now - lastTime;
+      lastTime = now;
+      const delta = computeScrollDeltaPx(prompterSpeed, dt);
+      if (delta > 0) {
+        const maxScroll = Math.max(0, target.scrollHeight - target.clientHeight);
+        if (scrollPosRef.current >= maxScroll - 0.5 && maxScroll > 0) {
+          setPrompterRunning(false);
+          return;
+        }
+        scrollPosRef.current = Math.min(maxScroll, scrollPosRef.current + delta);
+        target.scrollTop = scrollPosRef.current;
+      }
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
   }, [prompterRunning, prompterSpeed]);
 
   const startRecordingFlow = async () => {
+    setRecordError(null);
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      setRecordError("Audio recording is not supported in this browser.");
+      return;
+    }
+
     setCountdown(3);
     for (let c = 3; c >= 1; c--) {
       setCountdown(c);
@@ -118,72 +184,164 @@ export function VoiceStudio({
     }
     setCountdown(null);
 
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: selectedMic ? { deviceId: { exact: selectedMic } } : true,
-    });
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: selectedMic ? { deviceId: { exact: selectedMic } } : true,
+      });
+    } catch {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (err) {
+        setRecordError(
+          err instanceof Error
+            ? `Microphone access failed: ${err.message}`
+            : "Microphone permission denied or no microphone found."
+        );
+        return;
+      }
+    }
+    streamRef.current = stream;
 
     // Live audio level meter
-    const ctx = new AudioContext();
-    const src = ctx.createMediaStreamSource(stream);
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 256;
-    src.connect(analyser);
-    const buf = new Uint8Array(analyser.frequencyBinCount);
-    const tick = () => {
-      analyser.getByteFrequencyData(buf);
-      const avg = buf.reduce((a, b) => a + b, 0) / buf.length;
-      setLevel(Math.min(100, Math.round((avg / 128) * 100)));
-      rafRef.current = requestAnimationFrame(tick);
-    };
-    tick();
+    let ctx: AudioContext | null = null;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (AudioCtx) {
+        ctx = new AudioCtx();
+        audioCtxRef.current = ctx;
+        const src = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        src.connect(analyser);
+        const buf = new Uint8Array(analyser.frequencyBinCount);
+        const tick = () => {
+          analyser.getByteFrequencyData(buf);
+          const avg = buf.reduce((a, b) => a + b, 0) / buf.length;
+          setLevel(Math.min(100, Math.round((avg / 128) * 100)));
+          rafRef.current = requestAnimationFrame(tick);
+        };
+        tick();
+      }
+    } catch {
+      // Meter is optional; continue recording even if AudioContext fails
+    }
 
-    const mimeType = MediaRecorder.isTypeSupported("audio/webm")
-      ? "audio/webm"
-      : "audio/mp4";
-    const rec = new MediaRecorder(stream, { mimeType });
+    const mimeType = pickSupportedAudioMimeType();
+    let rec: MediaRecorder;
+    try {
+      rec = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+    } catch {
+      try {
+        rec = new MediaRecorder(stream);
+      } catch (err) {
+        stream.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+        if (rafRef.current) cancelAnimationFrame(rafRef.current);
+        ctx?.close().catch(() => {});
+        audioCtxRef.current = null;
+        setRecordError(
+          err instanceof Error
+            ? `Could not start voiceover recorder: ${err.message}`
+            : "Could not start voiceover recorder."
+        );
+        return;
+      }
+    }
+
     chunksRef.current = [];
     rec.ondataavailable = (e) => {
       if (e.data.size > 0) chunksRef.current.push(e.data);
+    };
+    rec.onerror = () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      setLevel(0);
+      stream.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+      ctx?.close().catch(() => {});
+      audioCtxRef.current = null;
+      setRecording(false);
+      setPaused(false);
+      setRecordError("Voiceover recording failed. Please try again.");
     };
     rec.onstop = async () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       setLevel(0);
       stream.getTracks().forEach((t) => t.stop());
-      await ctx.close();
+      streamRef.current = null;
+      await ctx?.close().catch(() => {});
+      audioCtxRef.current = null;
 
-      const ext = mimeType.includes("mp4") ? "m4a" : "webm";
-      const blob = new Blob(chunksRef.current, { type: mimeType });
+      const actualMime = rec.mimeType || mimeType || "audio/webm";
+      const ext = actualMime.includes("mp4")
+        ? "m4a"
+        : actualMime.includes("ogg")
+          ? "ogg"
+          : "webm";
+      const blob = new Blob(chunksRef.current, { type: actualMime });
+      if (blob.size === 0) {
+        setRecordError("Recorded audio was empty. Please try again.");
+        return;
+      }
       const file = new File([blob], `voiceover-${Date.now()}.${ext}`, {
-        type: mimeType,
+        type: actualMime,
       });
       setUploading(true);
       try {
         const uploaded = await uploadFileToCloudinary({ file });
         onChange({ voiceoverUrl: uploaded.originalUrl });
+      } catch (err) {
+        const localUrl = URL.createObjectURL(blob);
+        onChange({ voiceoverUrl: localUrl });
+        setRecordError(
+          err instanceof Error
+            ? `Cloud upload failed (${err.message}). Local preview loaded.`
+            : "Cloud upload failed. Local preview loaded."
+        );
       } finally {
         setUploading(false);
       }
     };
 
-    recorderRef.current = rec;
-    rec.start();
-    setRecording(true);
-    setPaused(false);
+    try {
+      recorderRef.current = rec;
+      rec.start(250);
+      setRecording(true);
+      setPaused(false);
+    } catch (err) {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      stream.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+      ctx?.close().catch(() => {});
+      audioCtxRef.current = null;
+      setRecordError(
+        err instanceof Error ? err.message : "Could not start recording."
+      );
+    }
   };
 
   const stopRecording = () => {
-    recorderRef.current?.stop();
+    const rec = recorderRef.current;
+    if (rec && rec.state !== "inactive") {
+      rec.stop();
+    }
     setRecording(false);
     setPaused(false);
   };
 
   const togglePause = () => {
-    if (!recorderRef.current) return;
-    if (paused) {
-      recorderRef.current.resume();
+    const rec = recorderRef.current;
+    if (!rec) return;
+    if (paused && rec.state === "paused") {
+      rec.resume();
       setPaused(false);
-    } else {
-      recorderRef.current.pause();
+    } else if (!paused && rec.state === "recording") {
+      rec.pause();
       setPaused(true);
     }
   };
@@ -245,9 +403,9 @@ export function VoiceStudio({
     <div className="space-y-4 text-xs">
       {/* Teleprompter */}
       <div className="rounded-lg border border-border bg-slate-950 text-slate-100 p-3 space-y-2">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-semibold text-accent">Teleprompter</span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               variant="outline"
@@ -256,15 +414,56 @@ export function VoiceStudio({
               {prompterRunning ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
               {prompterRunning ? "Pause" : "Scroll"}
             </Button>
-            <Input
-              type="number"
-              className="w-14 h-7 text-xs bg-slate-900 text-white"
-              min={1}
-              max={8}
-              value={prompterSpeed}
-              onChange={(e) => setPrompterSpeed(Number(e.target.value) || 2)}
-              title="Scroll speed"
-            />
+            <div className="flex items-center gap-1">
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 px-2"
+                onClick={() => setPrompterSpeed((s) => clampPrompterSpeed(s - 1))}
+                title="Decrease scroll speed"
+              >
+                -
+              </Button>
+              <input
+                type="range"
+                min={PROMPTER_MIN_SPEED}
+                max={PROMPTER_MAX_SPEED}
+                step={1}
+                value={prompterSpeed}
+                onChange={(e) =>
+                  setPrompterSpeed(clampPrompterSpeed(Number(e.target.value)))
+                }
+                aria-label="Teleprompter speed (0-20)"
+                className="w-20 accent-amber-400"
+              />
+              <span className="w-6 text-center font-mono text-[11px] font-bold text-amber-300">
+                {prompterSpeed}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 px-2"
+                onClick={() => setPrompterSpeed((s) => clampPrompterSpeed(s + 1))}
+                title="Increase scroll speed"
+              >
+                +
+              </Button>
+            </div>
+            <label className="inline-flex items-center gap-1 text-[11px] text-slate-300">
+              <span>Opacity</span>
+              <input
+                type="range"
+                min={PROMPTER_MIN_OPACITY}
+                max={PROMPTER_MAX_OPACITY}
+                step={5}
+                value={prompterOpacity}
+                onChange={(e) =>
+                  setPrompterOpacity(clampPrompterOpacity(Number(e.target.value)))
+                }
+                className="w-16 accent-sky-400"
+              />
+              <span className="w-8 font-mono">{prompterOpacity}%</span>
+            </label>
             <Input
               type="number"
               className="w-14 h-7 text-xs bg-slate-900 text-white"
@@ -278,8 +477,18 @@ export function VoiceStudio({
         </div>
         <div
           ref={prompterRef}
-          className="h-28 overflow-y-auto rounded bg-slate-900 p-2 leading-relaxed"
-          style={{ fontSize: prompterFont }}
+          onScroll={(e) => {
+            const top = e.currentTarget.scrollTop;
+            if (Math.abs(top - scrollPosRef.current) > 4) {
+              scrollPosRef.current = top;
+            }
+          }}
+          className="h-36 overflow-y-auto rounded p-3 text-center whitespace-pre-wrap leading-relaxed text-white"
+          style={{
+            fontSize: prompterFont,
+            backgroundColor: `rgba(0, 0, 0, ${prompterOpacity / 100})`,
+            textShadow: "0 1px 4px rgba(0, 0, 0, 0.9)",
+          }}
         >
           {scriptText || "Generate or enter an anchor script in Step 4."}
         </div>
@@ -359,6 +568,10 @@ export function VoiceStudio({
               style={{ width: `${level}%` }}
             />
           </div>
+        )}
+
+        {recordError && (
+          <p className="text-[11px] font-medium text-rose-400">{recordError}</p>
         )}
 
         {voiceoverUrl && (

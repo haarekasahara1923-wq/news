@@ -16,6 +16,7 @@ import { getDb, notifications, renderExports, renderJobs } from "@/db";
 import { configureCloudinary } from "@/lib/cloudinary";
 import { getServerEnv } from "@/lib/env";
 import { buildR2PublicUrl, getR2Client, getR2Config } from "@/lib/r2";
+import { getExportDimensions, resolveExportQuality } from "@/lib/render/quality";
 import { getDimensions, type AspectRatio } from "@/remotion/types";
 
 let cachedBundleDir: string | null = null;
@@ -80,14 +81,23 @@ export async function transferBlobToCloudinaryAndCleanup(options: {
     .where(eq(renderJobs.id, job.id));
 
   const dims = getDimensions(job.aspectRatio as AspectRatio);
+  const qualityPreset = resolveExportQuality(job.inputPropsJson?.exportQuality);
+  const scaledDims =
+    job.kind === "video" && job.inputPropsJson?.exportQuality
+      ? getExportDimensions(job.aspectRatio as AspectRatio, qualityPreset.id)
+      : dims;
   const slug = String(job.inputPropsJson?.headline ?? job.compositionId);
-  const fileName = buildExportFileName(slug, job.aspectRatio, job.format);
+  const qualityTag =
+    job.kind === "video" && job.inputPropsJson?.exportQuality
+      ? `${job.aspectRatio}_${qualityPreset.id}`
+      : job.aspectRatio;
+  const fileName = buildExportFileName(slug, qualityTag, job.format);
 
   let finalDownloadUrl = "";
   let finalPublicId = "";
   let finalBytes: number | null = options.bytes ?? null;
-  let finalWidth: number | null = dims.width;
-  let finalHeight: number | null = dims.height;
+  let finalWidth: number | null = scaledDims.width;
+  let finalHeight: number | null = scaledDims.height;
   let finalDuration: string | null = null;
 
   if (job.kind === "video") {
@@ -275,6 +285,9 @@ export async function startSandboxRender(jobId: string) {
     const inputProps = job.inputPropsJson ?? {};
 
     if (job.kind === "video") {
+      const qualityPreset = resolveExportQuality(
+        job.inputPropsJson?.exportQuality
+      );
       const { sandboxId, cmdId } = await renderMediaOnVercel({
         sandbox,
         compositionId: job.compositionId,
@@ -285,7 +298,8 @@ export async function startSandboxRender(jobId: string) {
         offthreadVideoCacheSizeInBytes: 512 * 1024 * 1024,
         offthreadVideoThreads: 2,
         x264Preset: "veryfast",
-        crf: 20,
+        crf: qualityPreset.crf,
+        scale: qualityPreset.scale,
         detached: true,
         vercelBlob: {
           blobPath,

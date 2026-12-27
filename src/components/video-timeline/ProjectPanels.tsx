@@ -1,7 +1,12 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Clock, FilePlus2, Film, Trash2, X } from "lucide-react";
+import { FilePlus2, Film, FolderOpen, Search, Sparkles, Trash2, X } from "lucide-react";
+import {
+  EXPORT_QUALITY_LIST,
+  getExportDimensions,
+  type ExportQuality,
+} from "@/lib/render/quality";
 import {
   VIDEO_TEMPLATE_PRESETS,
 } from "@/lib/video-timeline/presets";
@@ -39,6 +44,122 @@ function rowClipCount(row: RecentVideoRow): number {
   return Array.isArray(clips) ? clips.length : 0;
 }
 
+export interface ProjectPreviewInfo {
+  mediaKind: "video" | "image" | "text";
+  mediaUrl: string | null;
+  backgroundColor: string;
+  headlineText: string;
+  durationSec: number;
+}
+
+interface RawPreviewClip {
+  kind?: string;
+  trackId?: string;
+  sourceUrl?: string;
+  proxyUrl?: string;
+  text?: string;
+  startSec?: number;
+  durationSec?: number;
+}
+
+export function extractProjectPreview(row: RecentVideoRow): ProjectPreviewInfo {
+  const meta = (row.json?.meta ?? {}) as {
+    title?: string;
+    background?: string;
+    backgroundImage?: string;
+    durationSec?: number;
+  };
+  const clips = Array.isArray(row.json?.clips)
+    ? (row.json.clips as RawPreviewClip[])
+    : [];
+
+  const baseVisual =
+    clips.find(
+      (c) =>
+        (c.kind === "video" || c.kind === "image") &&
+        c.trackId === "track-video" &&
+        (c.proxyUrl || c.sourceUrl)
+    ) ??
+    clips.find(
+      (c) =>
+        (c.kind === "video" || c.kind === "image") &&
+        (c.proxyUrl || c.sourceUrl)
+    );
+
+  const textClip = clips.find(
+    (c) =>
+      (c.kind === "text" || c.kind === "badge" || c.kind === "subtitle") &&
+      typeof c.text === "string" &&
+      c.text.trim().length > 0
+  );
+
+  const durationSec =
+    typeof meta.durationSec === "number" && meta.durationSec > 0
+      ? meta.durationSec
+      : clips.reduce(
+          (acc, c) =>
+            Math.max(acc, (Number(c.startSec) || 0) + (Number(c.durationSec) || 0)),
+          0
+        );
+
+  if (baseVisual) {
+    const rawUrl = baseVisual.proxyUrl || baseVisual.sourceUrl || null;
+    // Use lightweight JPEG poster for Cloudinary videos so opening 50 cards never saturates connections
+    const cloudinaryPoster =
+      baseVisual.kind === "video" &&
+      rawUrl &&
+      rawUrl.includes("res.cloudinary.com") &&
+      rawUrl.includes("/video/upload/")
+        ? rawUrl
+            .replace("/video/upload/", "/video/upload/so_0.5,w_360,f_jpg,q_auto/")
+            .replace(/\.(mp4|webm|mov|m4v)(\?.*)?$/i, ".jpg$2")
+        : null;
+
+    if (cloudinaryPoster) {
+      return {
+        mediaKind: "image",
+        mediaUrl: cloudinaryPoster,
+        backgroundColor: meta.background || "#0f172a",
+        headlineText: textClip?.text?.trim() || rowTitle(row),
+        durationSec,
+      };
+    }
+
+    return {
+      mediaKind: baseVisual.kind === "image" ? "image" : "video",
+      mediaUrl: rawUrl,
+      backgroundColor: meta.background || "#0f172a",
+      headlineText: textClip?.text?.trim() || rowTitle(row),
+      durationSec,
+    };
+  }
+
+  if (meta.backgroundImage) {
+    return {
+      mediaKind: "image",
+      mediaUrl: meta.backgroundImage,
+      backgroundColor: meta.background || "#0f172a",
+      headlineText: textClip?.text?.trim() || rowTitle(row),
+      durationSec,
+    };
+  }
+
+  return {
+    mediaKind: "text",
+    mediaUrl: null,
+    backgroundColor: meta.background || "#0f172a",
+    headlineText: textClip?.text?.trim() || rowTitle(row),
+    durationSec,
+  };
+}
+
+function formatDurationBadge(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${String(rem).padStart(2, "0")}`;
+}
+
 export function RecentVideosModal(props: {
   open: boolean;
   currentId: string | null;
@@ -64,6 +185,34 @@ function RecentVideosModalBody({
   const [err, setErr] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deleting, setDeleting] = useState(false);
+  const [deletingOneId, setDeletingOneId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+
+  const deleteSingleProject = async (row: RecentVideoRow) => {
+    const title = rowTitle(row);
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(`Delete "${title}" from Your Work?`)
+    ) {
+      return;
+    }
+    setDeletingOneId(row.id);
+    setErr(null);
+    try {
+      const res = await fetch("/api/video-projects", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: [row.id] }),
+      });
+      if (!res.ok) throw new Error("Failed to delete project");
+      setRows((prev) => prev.filter((r) => r.id !== row.id));
+      setSelectedIds((prev) => prev.filter((id) => id !== row.id));
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Delete failed");
+    } finally {
+      setDeletingOneId(null);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -86,141 +235,226 @@ function RecentVideosModalBody({
     };
   }, []);
 
+  const visibleRows = query.trim()
+    ? rows.filter((r) =>
+        rowTitle(r).toLowerCase().includes(query.trim().toLowerCase())
+      )
+    : rows;
+
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-3 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg space-y-3 rounded-xl border border-slate-700 bg-slate-900 p-4 text-xs text-slate-100 shadow-2xl"
+        className="flex max-h-[88vh] w-full max-w-4xl flex-col space-y-3 rounded-2xl border border-slate-700 bg-slate-900 p-4 text-xs text-slate-100 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-1.5 text-sm font-bold">
-            <Clock className="h-4 w-4 text-sky-400" />
-            Recent / Last Edited Videos
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-bold">
+              <FolderOpen className="h-4 w-4 text-amber-400" />
+              Your Work Library (Recent 50)
+            </h2>
+            <p className="text-[11px] text-slate-400">
+              Select any project to open it directly on the timeline for editing
+            </p>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded bg-slate-800 p-1 hover:bg-slate-700"
+            className="rounded-lg bg-slate-800 p-1.5 hover:bg-slate-700"
             aria-label="Close"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        {loading && <p className="py-6 text-center text-slate-400">Loading...</p>}
-        {err && <p className="py-3 text-center text-rose-400">{err}</p>}
-        {!loading && !err && rows.length === 0 && (
-          <p className="py-6 text-center text-slate-400">
-            No saved videos yet. Create one with “New Video”.
-          </p>
-        )}
+
         {!loading && !err && rows.length > 0 && (
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                setSelectedIds((prev) =>
-                  prev.length === rows.length ? [] : rows.map((r) => r.id)
-                )
-              }
-              className="text-[11px] text-sky-400 hover:underline"
-            >
-              {selectedIds.length === rows.length ? "Clear Selection" : "Select All"}
-            </button>
-            {selectedIds.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="relative min-w-[180px] flex-1 max-w-xs">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filter your saved works..."
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 py-1.5 pl-8 pr-2.5 text-xs text-white placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              />
+            </div>
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                disabled={deleting}
-                onClick={async () => {
-                  setDeleting(true);
-                  setErr(null);
-                  try {
-                    const res = await fetch("/api/video-projects", {
-                      method: "DELETE",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ ids: selectedIds }),
-                    });
-                    if (!res.ok) throw new Error("Failed to delete selected videos");
-                    setRows((prev) =>
-                      prev.filter((r) => !selectedIds.includes(r.id))
-                    );
-                    setSelectedIds([]);
-                  } catch (e: unknown) {
-                    setErr(
-                      e instanceof Error ? e.message : "Bulk delete failed"
-                    );
-                  } finally {
-                    setDeleting(false);
-                  }
-                }}
-                className="inline-flex items-center gap-1 rounded bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-600 disabled:opacity-50"
+                onClick={() =>
+                  setSelectedIds((prev) =>
+                    prev.length === visibleRows.length
+                      ? []
+                      : visibleRows.map((r) => r.id)
+                  )
+                }
+                className="text-[11px] text-sky-400 hover:underline"
               >
-                <Trash2 className="h-3 w-3" />
-                {deleting
-                  ? "Deleting..."
-                  : `Delete Selected (${selectedIds.length})`}
+                {selectedIds.length === visibleRows.length &&
+                visibleRows.length > 0
+                  ? "Clear Selection"
+                  : "Select All"}
               </button>
-            )}
-          </div>
-        )}
-        <ul className="max-h-80 space-y-1.5 overflow-y-auto">
-          {rows.map((row, i) => {
-            const isCurrent = row.id === currentId;
-            const checked = selectedIds.includes(row.id);
-            return (
-              <li
-                key={row.id}
-                className={`flex items-center gap-2 rounded border px-2.5 py-2 ${
-                  isCurrent
-                    ? "border-cyan-600 bg-cyan-950/30"
-                    : "border-slate-700 bg-slate-800/50"
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={(e) =>
-                    setSelectedIds((prev) =>
-                      e.target.checked
-                        ? [...prev, row.id]
-                        : prev.filter((id) => id !== row.id)
-                    )
-                  }
-                  aria-label={`Select ${rowTitle(row)}`}
-                  className="h-4 w-4 shrink-0 cursor-pointer accent-rose-500"
-                />
+              {selectedIds.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => onOpen(row)}
-                  className="flex min-w-0 flex-1 items-center gap-3 text-left hover:opacity-90"
+                  disabled={deleting}
+                  onClick={async () => {
+                    setDeleting(true);
+                    setErr(null);
+                    try {
+                      const res = await fetch("/api/video-projects", {
+                        method: "DELETE",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ ids: selectedIds }),
+                      });
+                      if (!res.ok)
+                        throw new Error("Failed to delete selected videos");
+                      setRows((prev) =>
+                        prev.filter((r) => !selectedIds.includes(r.id))
+                      );
+                      setSelectedIds([]);
+                    } catch (e: unknown) {
+                      setErr(
+                        e instanceof Error ? e.message : "Bulk delete failed"
+                      );
+                    } finally {
+                      setDeleting(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-600 disabled:opacity-50"
                 >
-                  <Film className="h-5 w-5 shrink-0 text-sky-400" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold">
-                      {rowTitle(row)}
-                      {i === 0 && (
-                        <span className="ml-2 rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] font-semibold uppercase">
-                          Last edited
-                        </span>
-                      )}
-                      {isCurrent && (
-                        <span className="ml-2 rounded bg-cyan-700 px-1.5 py-0.5 text-[10px] font-semibold uppercase">
-                          Open now
-                        </span>
-                      )}
-                    </span>
-                    <span className="block text-[11px] text-slate-400">
-                      {row.ratio} • {rowClipCount(row)} clips •{" "}
-                      {relativeTime(row.updatedAt)}
-                    </span>
-                  </span>
+                  <Trash2 className="h-3 w-3" />
+                  {deleting
+                    ? "Deleting..."
+                    : `Delete Selected (${selectedIds.length})`}
                 </button>
-              </li>
-            );
-          })}
-        </ul>
+              )}
+            </div>
+          </div>
+        )}
+
+        {loading && (
+          <p className="py-10 text-center text-slate-400">
+            Loading your recent works...
+          </p>
+        )}
+        {err && <p className="py-3 text-center text-rose-400">{err}</p>}
+        {!loading && !err && rows.length === 0 && (
+          <p className="py-10 text-center text-slate-400">
+            No saved projects yet. Start editing or create one with “New Video”.
+          </p>
+        )}
+
+        {!loading && !err && visibleRows.length > 0 && (
+          <div className="grid max-h-[65vh] grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3">
+            {visibleRows.map((row, i) => {
+              const isCurrent = row.id === currentId;
+              const checked = selectedIds.includes(row.id);
+              const preview = extractProjectPreview(row);
+              return (
+                <div
+                  key={row.id}
+                  className={`group relative flex flex-col overflow-hidden rounded-xl border transition ${
+                    isCurrent
+                      ? "border-cyan-500 bg-cyan-950/30 ring-1 ring-cyan-500/40"
+                      : "border-slate-700 bg-slate-800/60 hover:border-sky-500"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) =>
+                      setSelectedIds((prev) =>
+                        e.target.checked
+                          ? [...prev, row.id]
+                          : prev.filter((id) => id !== row.id)
+                      )
+                    }
+                    aria-label={`Select ${rowTitle(row)}`}
+                    className="absolute left-2 top-2 z-10 h-4 w-4 cursor-pointer accent-rose-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => onOpen(row)}
+                    className="flex flex-1 flex-col text-left"
+                  >
+                    {/* Visual Preview of Real Work */}
+                    <div
+                      className="relative aspect-video w-full overflow-hidden bg-slate-950"
+                      style={{ backgroundColor: preview.backgroundColor }}
+                    >
+                      {preview.mediaKind === "image" && preview.mediaUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={preview.mediaUrl}
+                          alt={rowTitle(row)}
+                          loading="lazy"
+                          className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full flex-col items-center justify-center p-2 text-center">
+                          <Film className="mb-1 h-5 w-5 text-amber-300/80" />
+                          <span className="line-clamp-2 text-[11px] font-semibold text-white/90">
+                            {preview.headlineText}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/85 via-black/40 to-transparent px-2 py-1 text-[10px] font-semibold text-white">
+                        <span className="rounded bg-black/60 px-1.5 py-0.5">
+                          {row.ratio}
+                        </span>
+                        <span className="rounded bg-black/60 px-1.5 py-0.5 font-mono">
+                          {formatDurationBadge(preview.durationSec)}
+                        </span>
+                      </div>
+
+                      {(i === 0 || isCurrent) && (
+                        <span
+                          className={`pointer-events-none absolute right-2 top-2 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase text-white ${
+                            isCurrent ? "bg-cyan-600" : "bg-emerald-600"
+                          }`}
+                        >
+                          {isCurrent ? "Open" : "Latest"}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-start justify-between gap-1 p-2">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="truncate text-xs font-semibold text-white">
+                          {rowTitle(row)}
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-slate-400">
+                          <span>{rowClipCount(row)} clips</span>
+                          <span>{relativeTime(row.updatedAt)}</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={deletingOneId === row.id}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void deleteSingleProject(row);
+                        }}
+                        className="shrink-0 rounded-md bg-rose-950/70 p-1.5 text-rose-300 hover:bg-rose-700 hover:text-white disabled:opacity-50"
+                        title={`Delete ${rowTitle(row)}`}
+                        aria-label={`Delete ${rowTitle(row)}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -503,6 +737,102 @@ export function ProjectPanel({
           The background shows behind photos / videos (e.g. when a clip is set to
           “fit”, or after a clip&apos;s background is removed).
         </p>
+      </div>
+    </div>
+  );
+}
+
+export function ExportQualityModal(props: {
+  open: boolean;
+  ratio: VideoRatio;
+  rendering: boolean;
+  selectedQuality: ExportQuality;
+  onSelectQuality: (q: ExportQuality) => void;
+  onClose: () => void;
+  onConfirm: (q: ExportQuality) => void;
+}) {
+  if (!props.open) return null;
+  const {
+    ratio,
+    rendering,
+    selectedQuality,
+    onSelectQuality,
+    onClose,
+    onConfirm,
+  } = props;
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md space-y-3 rounded-2xl border border-slate-700 bg-slate-900 p-4 text-xs text-slate-100 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="flex items-center gap-1.5 text-sm font-bold">
+            <Sparkles className="h-4 w-4 text-blue-400" />
+            Select Export &amp; Gallery Quality
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg bg-slate-800 p-1.5 hover:bg-slate-700"
+            aria-label="Close"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <p className="text-[11px] text-slate-400">
+          Choose the resolution to render, save to gallery, and download:
+        </p>
+        <div className="grid grid-cols-1 gap-2">
+          {EXPORT_QUALITY_LIST.map((preset) => {
+            const dims = getExportDimensions(ratio, preset.id);
+            const active = selectedQuality === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => onSelectQuality(preset.id)}
+                className={`flex items-center justify-between rounded-xl border p-3 text-left transition ${
+                  active
+                    ? "border-blue-500 bg-blue-950/50 ring-1 ring-blue-500/50"
+                    : "border-slate-700 bg-slate-800/50 hover:border-slate-500"
+                }`}
+              >
+                <div>
+                  <div className="text-sm font-bold text-white">
+                    {preset.label}
+                  </div>
+                  <div className="text-[11px] text-slate-400">{preset.hint}</div>
+                </div>
+                <span className="rounded-lg bg-slate-950 px-2.5 py-1 font-mono text-[11px] font-semibold text-sky-300">
+                  {dims.width}×{dims.height}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex justify-end gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg bg-slate-800 px-3 py-2 font-medium hover:bg-slate-700"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={rendering}
+            onClick={() => onConfirm(selectedQuality)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {rendering ? "Rendering..." : `Render ${selectedQuality}`}
+          </button>
+        </div>
       </div>
     </div>
   );

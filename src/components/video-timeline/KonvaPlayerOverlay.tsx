@@ -137,23 +137,33 @@ export default function KonvaPlayerOverlay({
     !selectedClip?.locked &&
     (selectedClip?.kind === "video" || selectedClip?.kind === "image");
 
+  const isOverlayTransformable =
+    !isCroppingMedia &&
+    !isTouchActive &&
+    !isPinching &&
+    Boolean(selectedClip) &&
+    !selectedClip?.locked;
+
   useEffect(() => {
     const tr = trRef.current;
     const stage = stageRef.current;
     if (!tr || !stage) return;
-    if (!selectedClipId || !isCroppingMedia) {
+    if (!selectedClipId || (!isCroppingMedia && !isOverlayTransformable)) {
       tr.nodes([]);
       tr.getLayer()?.batchDraw();
       return;
     }
-    const cropNode = stage.findOne("#crop-handle-box");
-    if (cropNode) {
-      tr.nodes([cropNode]);
+    const targetNode = isCroppingMedia
+      ? stage.findOne("#crop-handle-box")
+      : stage.findOne(`#ov-${selectedClipId}`);
+    if (targetNode) {
+      tr.nodes([targetNode]);
       tr.getLayer()?.batchDraw();
     } else {
       tr.nodes([]);
+      tr.getLayer()?.batchDraw();
     }
-  }, [selectedClipId, clips, isCroppingMedia]);
+  }, [selectedClipId, clips, isCroppingMedia, isOverlayTransformable]);
 
   // Native non-passive touch listeners so preventDefault() actually stops page scrolling on mobile
   useEffect(() => {
@@ -194,15 +204,19 @@ export default function KonvaPlayerOverlay({
           (c) => c.id === (localSelectedIdRef.current ?? selectedIdRef.current)
         );
         let clip: TimelineClip | null = null;
-        if (currentSel && !isBaseMediaClip(currentSel) && !currentSel.locked) {
-          const t = currentSel.transform;
-          if (
-            midStageX >= t.x - 40 &&
-            midStageX <= t.x + t.width + 40 &&
-            midStageY >= t.y - 40 &&
-            midStageY <= t.y + t.height + 40
-          ) {
+        if (currentSel && !currentSel.locked) {
+          if (isBaseMediaClip(currentSel)) {
             clip = currentSel;
+          } else {
+            const t = currentSel.transform;
+            if (
+              midStageX >= t.x - 40 &&
+              midStageX <= t.x + t.width + 40 &&
+              midStageY >= t.y - 40 &&
+              midStageY <= t.y + t.height + 40
+            ) {
+              clip = currentSel;
+            }
           }
         }
         if (!clip) {
@@ -213,7 +227,12 @@ export default function KonvaPlayerOverlay({
             localSelectedIdRef.current
           );
         }
-        // Not on an overlay: let the preview container handle pinch-zoom instead.
+        // Fallback to the base/main video clip so two-finger pinch zooms the main video!
+        if (!clip) {
+          clip =
+            clipsRef.current.find((c) => isBaseMediaClip(c) && !c.locked) ??
+            null;
+        }
         if (!clip || clip.locked) return;
 
         localSelectedIdRef.current = clip.id;
@@ -254,6 +273,10 @@ export default function KonvaPlayerOverlay({
           localSelectedIdRef.current ?? selectedIdRef.current
         );
 
+        const currentSel = clipsRef.current.find(
+          (c) => c.id === (localSelectedIdRef.current ?? selectedIdRef.current)
+        );
+
         if (hit) {
           lastBgTapRef.current = null;
           localSelectedIdRef.current = hit.id;
@@ -270,6 +293,23 @@ export default function KonvaPlayerOverlay({
             initY: hit.transform.y,
             lastX: hit.transform.x,
             lastY: hit.transform.y,
+            moved: false,
+          };
+        } else if (currentSel && isBaseMediaClip(currentSel) && !currentSel.locked) {
+          // Main video is already selected: 1-finger drag repositions it
+          lastBgTapRef.current = null;
+          setIsTouchActive(true);
+          e.preventDefault();
+          e.stopPropagation();
+          lockScroll(true);
+          touchDragRef.current = {
+            clipId: currentSel.id,
+            startClientX: e.touches[0].clientX,
+            startClientY: e.touches[0].clientY,
+            initX: currentSel.transform.x,
+            initY: currentSel.transform.y,
+            lastX: currentSel.transform.x,
+            lastY: currentSel.transform.y,
             moved: false,
           };
         } else {
@@ -439,6 +479,27 @@ export default function KonvaPlayerOverlay({
       ref={containerRef}
       className="pointer-events-auto absolute inset-0 z-10 select-none touch-none"
       onContextMenu={(e) => e.preventDefault()}
+      onWheel={(e) => {
+        if (e.ctrlKey || e.metaKey || isCroppingMedia) return;
+        const target =
+          (selectedClip && !selectedClip.locked ? selectedClip : null) ??
+          clips.find((c) => isBaseMediaClip(c) && !c.locked) ??
+          null;
+        if (!target) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const factor = e.deltaY < 0 ? 1.08 : 0.92;
+        const newW = Math.max(40, Math.round(target.transform.width * factor));
+        const newH = Math.max(24, Math.round(target.transform.height * factor));
+        const dx = Math.round((newW - target.transform.width) / 2);
+        const dy = Math.round((newH - target.transform.height) / 2);
+        onUpdateClipTransform(target.id, {
+          x: target.transform.x - dx,
+          y: target.transform.y - dy,
+          width: newW,
+          height: newH,
+        });
+      }}
       style={{
         width: displayWidth,
         height: displayHeight,
@@ -483,20 +544,23 @@ export default function KonvaPlayerOverlay({
                   !isTouchActive &&
                   !isPinching &&
                   !clip.locked &&
-                  !isBase
+                  (!isBase || isSel)
                 }
                 stroke={
-                  isSel && !isBase && !isCroppingMedia
+                  isSel && !isCroppingMedia
                     ? "#FACC15"
                     : "rgba(0,0,0,0)"
                 }
-                strokeWidth={isSel && !isBase && !isCroppingMedia ? 2 : 0}
+                strokeWidth={isSel && !isCroppingMedia ? 2 : 0}
                 fill="rgba(0,0,0,0)"
                 hitStrokeWidth={24}
                 onMouseEnter={() =>
                   setCursor(isSel || !isBase ? "move" : "pointer")
                 }
                 onMouseLeave={() => setCursor("default")}
+                onMouseDown={() => {
+                  if (!isBase && !isSel) onSelectClip(clip.id, false);
+                }}
                 onClick={() => {
                   if (!isBase) onSelectClip(clip.id, false);
                 }}
@@ -566,6 +630,14 @@ export default function KonvaPlayerOverlay({
               fill="rgba(245, 158, 11, 0.14)"
               hitStrokeWidth={28}
               draggable
+              onMouseEnter={() => {
+                const container = stageRef.current?.container();
+                if (container) container.style.cursor = "move";
+              }}
+              onMouseLeave={() => {
+                const container = stageRef.current?.container();
+                if (container) container.style.cursor = "default";
+              }}
               onDragEnd={(e) => {
                 commitCropFromRect(
                   selectedClip,
@@ -592,24 +664,23 @@ export default function KonvaPlayerOverlay({
             />
           )}
 
-          {isCroppingMedia && (
-            <Transformer
-              ref={trRef}
-              rotateEnabled={false}
-              keepRatio={false}
-              anchorSize={24}
-              anchorCornerRadius={12}
-              padding={6}
-              anchorStroke="#F59E0B"
-              anchorFill="#FFFFFF"
-              borderStroke="#F59E0B"
-              borderStrokeWidth={2}
-              boundBoxFunc={(oldBox, newBox) => {
-                if (newBox.width < 24 || newBox.height < 18) return oldBox;
-                return newBox;
-              }}
-            />
-          )}
+          <Transformer
+            ref={trRef}
+            visible={isCroppingMedia || isOverlayTransformable}
+            rotateEnabled={!isCroppingMedia}
+            keepRatio={false}
+            anchorSize={isCroppingMedia ? 24 : 14}
+            anchorCornerRadius={isCroppingMedia ? 12 : 4}
+            padding={isCroppingMedia ? 6 : 2}
+            anchorStroke={isCroppingMedia ? "#F59E0B" : "#FACC15"}
+            anchorFill="#FFFFFF"
+            borderStroke={isCroppingMedia ? "#F59E0B" : "#FACC15"}
+            borderStrokeWidth={2}
+            boundBoxFunc={(oldBox, newBox) => {
+              if (newBox.width < 24 || newBox.height < 18) return oldBox;
+              return newBox;
+            }}
+          />
         </Layer>
       </Stage>
     </div>

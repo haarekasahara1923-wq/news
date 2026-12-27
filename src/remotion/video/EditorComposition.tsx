@@ -1088,23 +1088,25 @@ export const EditorComposition: React.FC<EditorCompositionProps> = ({
           </div>
         )}
 
-        {/* Top-Right Channel Pill */}
-        <div
-          style={{
-            position: "absolute",
-            top: 24,
-            right: 28,
-            backgroundColor: "rgba(9, 13, 22, 0.72)",
-            color: "#FFFFFF",
-            padding: "8px 16px",
-            borderRadius: 999,
-            fontSize: 22,
-            fontWeight: 700,
-            border: `2px solid ${project.meta.accentColor || "#DC2626"}`,
-          }}
-        >
-          {project.meta.channelName || "Goonj"}
-        </div>
+        {/* Top-Right Channel Pill (only shown when explicitly set in meta) */}
+        {project.meta.channelName ? (
+          <div
+            style={{
+              position: "absolute",
+              top: 24,
+              right: 28,
+              backgroundColor: "rgba(9, 13, 22, 0.72)",
+              color: "#FFFFFF",
+              padding: "8px 16px",
+              borderRadius: 999,
+              fontSize: 22,
+              fontWeight: 700,
+              border: `2px solid ${project.meta.accentColor || "#DC2626"}`,
+            }}
+          >
+            {project.meta.channelName}
+          </div>
+        ) : null}
 
         {/* Location / Reporter */}
         {project.meta.location && height > 720 && (

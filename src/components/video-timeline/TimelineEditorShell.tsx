@@ -29,6 +29,7 @@ import {
   EyeOff,
   FilePlus2,
   Film,
+  FolderOpen,
   Image as ImageIcon,
   Keyboard,
   Languages,
@@ -157,11 +158,13 @@ import {
 import { makeClip, parseSrt } from "@/lib/video-timeline/clip-tools";
 import { ClipEffectsPanel } from "./ClipEffectsPanel";
 import {
+  ExportQualityModal,
   NewVideoModal,
   ProjectPanel,
   RecentVideosModal,
   type RecentVideoRow,
 } from "./ProjectPanels";
+import type { ExportQuality } from "@/lib/render/quality";
 
 const KonvaPlayerOverlay = dynamic(() => import("./KonvaPlayerOverlay"), {
   ssr: false,
@@ -295,6 +298,8 @@ export function TimelineEditorShell({
   >([]);
   const [textFocusTick, setTextFocusTick] = useState(0);
   const [showRecent, setShowRecent] = useState(false);
+  const [showExportQuality, setShowExportQuality] = useState(false);
+  const [exportQuality, setExportQuality] = useState<ExportQuality>("720p");
   const [showNewVideo, setShowNewVideo] = useState(false);
   const [creatingVideo, setCreatingVideo] = useState(false);
   const [bgTolerance, setBgTolerance] = useState(0.18);
@@ -363,16 +368,64 @@ export function TimelineEditorShell({
         lock(false);
       }
     };
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.1 : 0.9;
+      const nz = Math.min(4, Math.max(1, Number((previewZoomRef.current * factor).toFixed(2))));
+      previewZoomRef.current = nz;
+      setPreviewZoom(nz);
+      if (nz <= 1.02) {
+        setPreviewPan({ x: 0, y: 0 });
+      }
+    };
+    let mousePanning = false;
+    let panStartX = 0;
+    let panStartY = 0;
+    const onMouseDown = (e: MouseEvent) => {
+      if (previewZoomRef.current <= 1.02) return;
+      if (e.button !== 1 && !(e.button === 0 && e.altKey)) return;
+      e.preventDefault();
+      mousePanning = true;
+      panStartX = e.clientX;
+      panStartY = e.clientY;
+    };
+    const onMouseMove = (e: MouseEvent) => {
+      if (!mousePanning) return;
+      const nz = previewZoomRef.current;
+      const limX = ((nz - 1) * el.clientWidth) / 2;
+      const limY = ((nz - 1) * el.clientHeight) / 2;
+      const dx = e.clientX - panStartX;
+      const dy = e.clientY - panStartY;
+      panStartX = e.clientX;
+      panStartY = e.clientY;
+      setPreviewPan((p) => ({
+        x: Math.max(-limX, Math.min(limX, p.x + dx)),
+        y: Math.max(-limY, Math.min(limY, p.y + dy)),
+      }));
+    };
+    const onMouseUp = () => {
+      mousePanning = false;
+    };
+
     el.addEventListener("touchstart", onStart, { passive: false });
     el.addEventListener("touchmove", onMove, { passive: false });
     el.addEventListener("touchend", onEnd);
     el.addEventListener("touchcancel", onEnd);
+    el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
     return () => {
       lock(false);
       el.removeEventListener("touchstart", onStart);
       el.removeEventListener("touchmove", onMove);
       el.removeEventListener("touchend", onEnd);
       el.removeEventListener("touchcancel", onEnd);
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
     };
   }, [loading]);
 
@@ -903,7 +956,7 @@ export function TimelineEditorShell({
   const switchToRecord = useCallback(
     async (record: { id: string; json: Record<string, unknown> }) => {
       try {
-        await flushSave();
+        void flushSave();
         const raw = goonjVideoProjectSchema.parse(record.json);
         const parsed = {
           ...raw,
@@ -947,15 +1000,19 @@ export function TimelineEditorShell({
           channelName: cur?.meta.channelName,
           logoUrl: cur?.meta.logoUrl,
         });
-        const json: GoonjVideoProject = opts.blank
+        const isBlank = opts.blank || opts.templateId === "BLANK";
+        const json: GoonjVideoProject = isBlank
           ? {
               ...base,
               meta: {
                 ...base.meta,
+                templateId: "BLANK",
                 title: opts.title,
                 durationSec: 1,
                 tickerText: "",
                 location: "",
+                reporter: "",
+                channelName: "",
               },
               clips: [],
             }
@@ -1900,11 +1957,12 @@ export function TimelineEditorShell({
     setStatusNote(`Split "${target.name}" at ${currentSec.toFixed(1)}s — delete ya trim karein`);
   }, [commitProject, currentSec, selectedClipId, setStatusNote]);
 
-  const handleRenderMp4 = async () => {
+  const handleRenderMp4 = async (quality: ExportQuality = exportQuality) => {
     if (!videoProjectId || !project) return;
+    setShowExportQuality(false);
     setRendering(true);
     setDownloadMp4Url(null);
-    setRenderStatus("Saving & queueing MP4 render...");
+    setRenderStatus(`Saving & queueing ${quality} MP4 render...`);
     try {
       const saved = await saveToServer(project, true);
       if (!saved) {
@@ -1914,6 +1972,8 @@ export function TimelineEditorShell({
       }
       const res = await fetch(`/api/video-projects/${videoProjectId}/export`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ quality }),
       });
       const rawText = await res.text();
       let data: {
@@ -2123,22 +2183,62 @@ export function TimelineEditorShell({
 
   const toggleMicRecord = async () => {
     if (micRecording) {
-      mediaRecorderRef.current?.stop();
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      }
       setMicRecording(false);
+      return;
+    }
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      setStatusNote("Microphone recording is not supported in this browser");
       return;
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      const audioCandidates = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4",
+        "audio/ogg;codecs=opus",
+      ];
+      const mimeType =
+        audioCandidates.find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
+      let recorder: MediaRecorder;
+      try {
+        recorder = mimeType
+          ? new MediaRecorder(stream, { mimeType })
+          : new MediaRecorder(stream);
+      } catch {
+        recorder = new MediaRecorder(stream);
+      }
       micChunksRef.current = [];
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) micChunksRef.current.push(ev.data);
       };
+      recorder.onerror = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        setMicRecording(false);
+        setStatusNote("Voiceover recording failed. Please try again.");
+      };
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(micChunksRef.current, { type: "audio/webm" });
-        const file = new File([blob], `voiceover-${Date.now()}.webm`, {
-          type: "audio/webm",
+        const actualMime = recorder.mimeType || mimeType || "audio/webm";
+        const ext = actualMime.includes("mp4")
+          ? "m4a"
+          : actualMime.includes("ogg")
+            ? "ogg"
+            : "webm";
+        const blob = new Blob(micChunksRef.current, { type: actualMime });
+        if (blob.size === 0) {
+          setStatusNote("Voiceover recording was empty. Please record longer.");
+          return;
+        }
+        const file = new File([blob], `voiceover-${Date.now()}.${ext}`, {
+          type: actualMime,
         });
         setUploading(true);
         setStatusNote("Uploading voiceover...");
@@ -2210,7 +2310,7 @@ export function TimelineEditorShell({
         }
       };
       mediaRecorderRef.current = recorder;
-      recorder.start();
+      recorder.start(250);
       setMicRecording(true);
       setStatusNote("Recording voiceover... click Stop Mic when done");
     } catch {
@@ -2291,6 +2391,15 @@ export function TimelineEditorShell({
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Home</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setShowRecent(true)}
+            className="inline-flex items-center gap-1 rounded bg-amber-600/20 px-2.5 py-1 font-semibold text-amber-300 ring-1 ring-amber-500/40 hover:bg-amber-600/30"
+            title="Open Your Work Library (50 Recent Saved Projects)"
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            <span>Your Work</span>
+          </button>
           <select
             value={project.meta.templateId}
             onChange={(e) => {
@@ -2298,15 +2407,61 @@ export function TimelineEditorShell({
                 (p) => p.id === e.target.value
               );
               if (!preset) return;
-              commitProject((prev) => ({
-                ...prev,
-                meta: {
-                  ...prev.meta,
+              const TEMPLATE_CLIP_IDS = new Set([
+                "badge-1",
+                "headline-1",
+                "channel-1",
+                "location-1",
+              ]);
+              if (preset.id === "BLANK") {
+                commitProject((prev) =>
+                  recomputeProjectDuration({
+                    ...prev,
+                    meta: {
+                      ...prev.meta,
+                      templateId: "BLANK",
+                      accentColor: preset.accentColor,
+                      background: preset.background,
+                      tickerText: "",
+                      location: "",
+                      reporter: "",
+                      channelName: "",
+                    },
+                    clips: prev.clips.filter(
+                      (c) => !TEMPLATE_CLIP_IDS.has(c.id)
+                    ),
+                  })
+                );
+                setStatusNote("Switched to Blank Canvas — all template overlays removed");
+                return;
+              }
+              commitProject((prev) => {
+                const starter = buildStarterVideoProject({
                   templateId: preset.id,
-                  accentColor: preset.accentColor,
-                  background: preset.background,
-                },
-              }));
+                  ratio: prev.meta.ratio,
+                  title: prev.meta.title,
+                });
+                const existingIds = new Set(prev.clips.map((c) => c.id));
+                const updatedClips = prev.clips.map((c) =>
+                  c.id === "badge-1"
+                    ? { ...c, text: preset.badge, bgColor: preset.accentColor }
+                    : c
+                );
+                const missingStarterClips = starter.clips.filter(
+                  (c) => !existingIds.has(c.id)
+                );
+                return recomputeProjectDuration({
+                  ...prev,
+                  meta: {
+                    ...prev.meta,
+                    templateId: preset.id,
+                    accentColor: preset.accentColor,
+                    background: preset.background,
+                    channelName: "",
+                  },
+                  clips: [...updatedClips, ...missingStarterClips],
+                });
+              });
             }}
             className="max-w-[115px] rounded border border-slate-700 bg-slate-800 px-1.5 py-1 sm:max-w-none"
             aria-label="Template preset"
@@ -2363,7 +2518,7 @@ export function TimelineEditorShell({
           <button
             type="button"
             disabled={rendering}
-            onClick={handleRenderMp4}
+            onClick={() => setShowExportQuality(true)}
             className="inline-flex items-center gap-1 rounded bg-blue-600 px-2.5 py-1 font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
           >
             <Sparkles className="h-3.5 w-3.5" />
@@ -2452,10 +2607,10 @@ export function TimelineEditorShell({
                   <button
                     type="button"
                     onClick={() => setShowRecent(true)}
-                    className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[10px] text-slate-200 hover:bg-slate-700"
+                    className="inline-flex items-center gap-1 rounded bg-amber-600/25 px-2.5 py-1 text-[10px] font-semibold text-amber-200 ring-1 ring-amber-500/40 hover:bg-amber-600/35"
                   >
-                    <Clock className="h-3 w-3 text-sky-400" />
-                    Recent
+                    <FolderOpen className="h-3 w-3 text-amber-300" />
+                    Your Work (50)
                   </button>
                   <button
                     type="button"
@@ -2582,6 +2737,36 @@ export function TimelineEditorShell({
             >
               <Redo2 className="h-3.5 w-3.5" />
             </button>
+            <div className="inline-flex h-8 items-center rounded-full bg-slate-800 px-1 text-[11px] text-slate-200">
+              <button
+                type="button"
+                onClick={() => {
+                  const nz = Math.max(1, Number((previewZoom - 0.25).toFixed(2)));
+                  previewZoomRef.current = nz;
+                  setPreviewZoom(nz);
+                  if (nz <= 1.02) setPreviewPan({ x: 0, y: 0 });
+                }}
+                className="px-1.5 py-1 hover:text-white"
+                title="Zoom Out Preview (Ctrl+Wheel)"
+              >
+                -
+              </button>
+              <span className="px-1 font-mono text-[10px] text-slate-300">
+                {Math.round(previewZoom * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const nz = Math.min(4, Number((previewZoom + 0.25).toFixed(2)));
+                  previewZoomRef.current = nz;
+                  setPreviewZoom(nz);
+                }}
+                className="px-1.5 py-1 hover:text-white"
+                title="Zoom In Preview (Ctrl+Wheel)"
+              >
+                +
+              </button>
+            </div>
             {!desktopInspectorOpen && (
               <button
                 type="button"
@@ -2653,10 +2838,20 @@ export function TimelineEditorShell({
         )}
       </div>
 
-      {/* Multi-track Timeline (Touch-first horizontal scroll + pinch zoom) */}
+      {/* Multi-track Timeline (Touch + Mouse wheel zoom & Shift+Wheel horizontal scroll) */}
       <div
         ref={timelineScrollRef}
         className="relative h-[190px] flex-1 overflow-auto bg-slate-950"
+        onWheel={(e) => {
+          if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            setPxPerSec((z) =>
+              Math.min(100, Math.max(16, Math.round(z - e.deltaY * 0.1)))
+            );
+          } else if (e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+            e.currentTarget.scrollLeft += e.deltaY;
+          }
+        }}
         onTouchMove={(e) => {
           if (e.touches.length === 2) {
             const dx = e.touches[0].clientX - e.touches[1].clientX;
@@ -2700,9 +2895,11 @@ export function TimelineEditorShell({
               const onUp = () => {
                 el.removeEventListener("pointermove", onMove);
                 el.removeEventListener("pointerup", onUp);
+                el.removeEventListener("pointercancel", onUp);
               };
               el.addEventListener("pointermove", onMove);
               el.addEventListener("pointerup", onUp);
+              el.addEventListener("pointercancel", onUp);
             }}
           >
             <div className="sticky left-0 z-30 w-36 shrink-0 border-r border-slate-800 bg-slate-900 px-2 py-1 text-[11px] font-semibold text-slate-400">
@@ -3050,12 +3247,14 @@ export function TimelineEditorShell({
                             const onUp = () => {
                               el.removeEventListener("pointermove", onMove);
                               el.removeEventListener("pointerup", onUp);
+                              el.removeEventListener("pointercancel", onUp);
                               if (dragMovedRef.current) {
                                 commitProject((prev) => recomputeProjectDuration(prev));
                               }
                             };
                             el.addEventListener("pointermove", onMove);
                             el.addEventListener("pointerup", onUp);
+                            el.addEventListener("pointercancel", onUp);
                           }}
                           className={`touch-none absolute top-1.5 bottom-1.5 flex items-center justify-between overflow-hidden rounded px-2 text-[11px] font-medium cursor-grab active:cursor-grabbing ${
                             clip.kind === "audio"
@@ -3090,10 +3289,12 @@ export function TimelineEditorShell({
                               const onUp = () => {
                                 el.removeEventListener("pointermove", onMove);
                                 el.removeEventListener("pointerup", onUp);
+                                el.removeEventListener("pointercancel", onUp);
                                 commitProject((prev) => prev);
                               };
                               el.addEventListener("pointermove", onMove);
                               el.addEventListener("pointerup", onUp);
+                              el.addEventListener("pointercancel", onUp);
                             }}
                             className="touch-none -ml-2 flex h-full w-6 shrink-0 cursor-ew-resize items-center justify-center bg-black/30 hover:bg-white/30"
                             title="Trim Start"
@@ -3147,10 +3348,12 @@ export function TimelineEditorShell({
                               const onUp = () => {
                                 el.removeEventListener("pointermove", onMove);
                                 el.removeEventListener("pointerup", onUp);
+                                el.removeEventListener("pointercancel", onUp);
                                 commitProject((prev) => prev);
                               };
                               el.addEventListener("pointermove", onMove);
                               el.addEventListener("pointerup", onUp);
+                              el.addEventListener("pointercancel", onUp);
                             }}
                             className="touch-none -mr-2 flex h-full w-6 shrink-0 cursor-ew-resize items-center justify-center bg-black/30 hover:bg-white/30"
                             title="Trim End"
@@ -4364,10 +4567,10 @@ export function TimelineEditorShell({
           <button
             type="button"
             onClick={() => setShowRecent(true)}
-            className="flex min-w-[52px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1.5 text-sky-300 hover:bg-slate-700"
+            className="flex min-w-[52px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-slate-800 px-2 py-1.5 text-amber-300 hover:bg-slate-700"
           >
-            <Clock className="h-4 w-4" />
-            <span>Recent</span>
+            <FolderOpen className="h-4 w-4" />
+            <span>Your Work</span>
           </button>
           <button
             type="button"
@@ -4483,10 +4686,19 @@ export function TimelineEditorShell({
         open={showRecent}
         currentId={videoProjectId}
         onClose={() => setShowRecent(false)}
-        onOpen={async (row: RecentVideoRow) => {
-          await switchToRecord(row);
+        onOpen={(row: RecentVideoRow) => {
           setShowRecent(false);
+          void switchToRecord(row);
         }}
+      />
+      <ExportQualityModal
+        open={showExportQuality}
+        ratio={project.meta.ratio}
+        rendering={rendering}
+        selectedQuality={exportQuality}
+        onSelectQuality={setExportQuality}
+        onClose={() => setShowExportQuality(false)}
+        onConfirm={(q) => void handleRenderMp4(q)}
       />
       <NewVideoModal
         open={showNewVideo}

@@ -2663,6 +2663,18 @@ export default function KonvaCanvasEditor({
         {/* Center: Konva Stage (ALWAYS visible on mobile & desktop, pinch-to-zoom supported!) */}
         <main
           ref={containerRef}
+          onWheel={(e) => {
+            if (showCropPanel) return;
+            if (e.ctrlKey || e.metaKey) {
+              e.preventDefault();
+              const factor = e.deltaY < 0 ? 0.08 : -0.08;
+              setZoom((z) =>
+                Math.min(2, Math.max(0.2, Number((z + factor).toFixed(2))))
+              );
+            } else if (e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+              e.currentTarget.scrollLeft += e.deltaY;
+            }
+          }}
           onTouchMove={(e) => {
             if (showCropPanel) return;
             if (e.touches.length === 2) {

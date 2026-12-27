@@ -12,6 +12,7 @@ import {
   videoProjects,
 } from "@/db";
 import { canExportDesignForSafety } from "@/lib/design-engine/safety";
+import { exportQualitySchema } from "@/lib/render/quality";
 import { goonjVideoProjectSchema } from "@/lib/video-timeline/types";
 
 function authErrorResponse(error: unknown) {
@@ -26,12 +27,17 @@ function authErrorResponse(error: unknown) {
 }
 
 export async function POST(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const admin = await requireApiUser("admin");
     const { id } = await params;
+    const body = await req.json().catch(() => ({}));
+    const qualityParsed = exportQualitySchema.safeParse(
+      (body as { quality?: unknown })?.quality
+    );
+    const exportQuality = qualityParsed.success ? qualityParsed.data : "720p";
     const db = getDb();
 
     const [videoProject] = await db
@@ -101,6 +107,7 @@ export async function POST(
         inputPropsJson: {
           project: parsed.data,
           useProxyMedia: false,
+          exportQuality,
         } as unknown as Record<string, unknown>,
       })
       .returning();
@@ -124,6 +131,7 @@ export async function POST(
         renderJobId: job.id,
         exportId: exportRecord.id,
         ratio: parsed.data.meta.ratio,
+        quality: exportQuality,
       },
     });
 
