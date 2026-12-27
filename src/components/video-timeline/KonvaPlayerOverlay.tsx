@@ -31,6 +31,7 @@ interface KonvaPlayerOverlayProps {
 
 interface PinchState {
   clipId: string;
+  isCrop?: boolean;
   initDist: number;
   initWidth: number;
   initHeight: number;
@@ -115,6 +116,7 @@ export default function KonvaPlayerOverlay({
   const cropModeRef = useRef(cropMode);
   const onSelectRef = useRef(onSelectClip);
   const onUpdateRef = useRef(onUpdateClipTransform);
+  const onUpdateCropRef = useRef(onUpdateClipCrop);
 
   const scaleX = displayWidth / width;
   const scaleY = displayHeight / height;
@@ -127,6 +129,7 @@ export default function KonvaPlayerOverlay({
     cropModeRef.current = cropMode;
     onSelectRef.current = onSelectClip;
     onUpdateRef.current = onUpdateClipTransform;
+    onUpdateCropRef.current = onUpdateClipCrop;
     scaleRef.current = { scaleX, scaleY };
   });
 
@@ -181,10 +184,49 @@ export default function KonvaPlayerOverlay({
         stage.container().style.touchAction = "none";
       }
 
-      // In crop mode, let Konva's crop-handle-box & Transformer handles handle touch directly,
-      // while still locking background page scroll.
+      // In crop mode: 2-finger pinch crops the box inward/outward; 1-finger uses Konva handles directly.
       if (cropModeRef.current) {
         lockScroll(true);
+        if (e.touches.length === 2) {
+          const sel = clipsRef.current.find(
+            (c) => c.id === (localSelectedIdRef.current ?? selectedIdRef.current)
+          );
+          if (sel && !sel.locked && (sel.kind === "video" || sel.kind === "image")) {
+            e.preventDefault();
+            e.stopPropagation();
+            const dist = getTouchDistance(e.touches[0], e.touches[1]);
+            if (dist > 5) {
+              const bx = sel.transform.x;
+              const by = sel.transform.y;
+              const bw = Math.max(24, sel.transform.width);
+              const bh = Math.max(24, sel.transform.height);
+              const cx = bx + ((sel.cropLeft ?? 0) / 100) * bw;
+              const cy = by + ((sel.cropTop ?? 0) / 100) * bh;
+              const cw = Math.max(
+                24,
+                bw * (1 - ((sel.cropLeft ?? 0) + (sel.cropRight ?? 0)) / 100)
+              );
+              const ch = Math.max(
+                24,
+                bh * (1 - ((sel.cropTop ?? 0) + (sel.cropBottom ?? 0)) / 100)
+              );
+              setIsPinching(true);
+              pinchRef.current = {
+                clipId: sel.id,
+                isCrop: true,
+                initDist: dist,
+                initWidth: cw,
+                initHeight: ch,
+                initX: cx,
+                initY: cy,
+                lastWidth: cw,
+                lastHeight: ch,
+                lastX: cx,
+                lastY: cy,
+              };
+            }
+          }
+        }
         return;
       }
 
@@ -339,30 +381,41 @@ export default function KonvaPlayerOverlay({
     };
 
     const onTouchMove = (e: TouchEvent) => {
-      if (cropModeRef.current) {
-        e.preventDefault();
-        return;
-      }
-
       const pinch = pinchRef.current;
       if (pinch && e.touches.length === 2) {
         e.preventDefault();
         e.stopPropagation();
         const dist = getTouchDistance(e.touches[0], e.touches[1]);
         const ratio = dist / pinch.initDist;
-        const newWidth = Math.max(40, Math.round(pinch.initWidth * ratio));
-        const newHeight = Math.max(24, Math.round(pinch.initHeight * ratio));
+        let newWidth = Math.max(40, Math.round(pinch.initWidth * ratio));
+        let newHeight = Math.max(24, Math.round(pinch.initHeight * ratio));
         const dx = Math.round((newWidth - pinch.initWidth) / 2);
         const dy = Math.round((newHeight - pinch.initHeight) / 2);
-        const newX = pinch.initX - dx;
-        const newY = pinch.initY - dy;
+        let newX = pinch.initX - dx;
+        let newY = pinch.initY - dy;
+
+        if (pinch.isCrop) {
+          const sel = clipsRef.current.find((c) => c.id === pinch.clipId);
+          if (sel) {
+            const bx = sel.transform.x;
+            const by = sel.transform.y;
+            const bw = Math.max(24, sel.transform.width);
+            const bh = Math.max(24, sel.transform.height);
+            newX = Math.max(bx, Math.min(newX, bx + bw - 24));
+            newY = Math.max(by, Math.min(newY, by + bh - 24));
+            newWidth = Math.max(24, Math.min(newWidth, bx + bw - newX));
+            newHeight = Math.max(24, Math.min(newHeight, by + bh - newY));
+          }
+        }
 
         pinch.lastWidth = newWidth;
         pinch.lastHeight = newHeight;
         pinch.lastX = newX;
         pinch.lastY = newY;
 
-        const node = stageRef.current?.findOne(`#ov-${pinch.clipId}`);
+        const node = stageRef.current?.findOne(
+          pinch.isCrop ? "#crop-handle-box" : `#ov-${pinch.clipId}`
+        );
         if (node) {
           node.x(newX);
           node.y(newY);
@@ -371,6 +424,11 @@ export default function KonvaPlayerOverlay({
           trRef.current?.forceUpdate();
           node.getLayer()?.batchDraw();
         }
+        return;
+      }
+
+      if (cropModeRef.current) {
+        e.preventDefault();
         return;
       }
 
@@ -408,12 +466,32 @@ export default function KonvaPlayerOverlay({
       if (pinch) {
         pinchRef.current = null;
         setIsPinching(false);
-        onUpdateRef.current(pinch.clipId, {
-          x: pinch.lastX,
-          y: pinch.lastY,
-          width: pinch.lastWidth,
-          height: pinch.lastHeight,
-        });
+        if (pinch.isCrop) {
+          const sel = clipsRef.current.find((c) => c.id === pinch.clipId);
+          if (sel && onUpdateCropRef.current) {
+            const bx = sel.transform.x;
+            const by = sel.transform.y;
+            const bw = Math.max(24, sel.transform.width);
+            const bh = Math.max(24, sel.transform.height);
+            const cx = Math.max(bx, Math.min(pinch.lastX, bx + bw - 20));
+            const cy = Math.max(by, Math.min(pinch.lastY, by + bh - 20));
+            const cw = Math.max(20, Math.min(pinch.lastWidth, bx + bw - cx));
+            const ch = Math.max(20, Math.min(pinch.lastHeight, by + bh - cy));
+            onUpdateCropRef.current(sel.id, {
+              cropLeft: Math.max(0, Math.min(90, Math.round(((cx - bx) / bw) * 100))),
+              cropTop: Math.max(0, Math.min(90, Math.round(((cy - by) / bh) * 100))),
+              cropRight: Math.max(0, Math.min(90, Math.round(((bx + bw - (cx + cw)) / bw) * 100))),
+              cropBottom: Math.max(0, Math.min(90, Math.round(((by + bh - (cy + ch)) / bh) * 100))),
+            });
+          }
+        } else {
+          onUpdateRef.current(pinch.clipId, {
+            x: pinch.lastX,
+            y: pinch.lastY,
+            width: pinch.lastWidth,
+            height: pinch.lastHeight,
+          });
+        }
         return;
       }
 
@@ -515,7 +593,7 @@ export default function KonvaPlayerOverlay({
         scaleX={scaleX}
         scaleY={scaleY}
         onMouseDown={(e) => {
-          if (e.target === e.target.getStage()) {
+          if (!isCroppingMedia && e.target === e.target.getStage()) {
             onSelectClip(null);
           }
         }}
@@ -669,9 +747,9 @@ export default function KonvaPlayerOverlay({
             visible={isCroppingMedia || isOverlayTransformable}
             rotateEnabled={!isCroppingMedia}
             keepRatio={false}
-            anchorSize={isCroppingMedia ? 24 : 14}
-            anchorCornerRadius={isCroppingMedia ? 12 : 4}
-            padding={isCroppingMedia ? 6 : 2}
+            anchorSize={isCroppingMedia ? 20 : 14}
+            anchorCornerRadius={isCroppingMedia ? 10 : 4}
+            padding={isCroppingMedia ? -10 : -4}
             anchorStroke={isCroppingMedia ? "#F59E0B" : "#FACC15"}
             anchorFill="#FFFFFF"
             borderStroke={isCroppingMedia ? "#F59E0B" : "#FACC15"}
