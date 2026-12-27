@@ -160,6 +160,62 @@ function formatDurationBadge(sec: number): string {
   return `${m}:${String(rem).padStart(2, "0")}`;
 }
 
+function LazyVideoThumb({
+  src,
+  fallbackTitle,
+}: {
+  src: string;
+  fallbackTitle: string;
+}) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: "120px" }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  return (
+    <div ref={hostRef} className="relative h-full w-full bg-slate-950">
+      {!loaded && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center p-2 text-center">
+          <Film className="mb-1 h-5 w-5 text-amber-300/80" />
+          <span className="line-clamp-2 text-[10px] font-semibold text-white/85">
+            {fallbackTitle}
+          </span>
+        </div>
+      )}
+      {visible && (
+        <video
+          src={src.includes("#") ? src : `${src}#t=0.5`}
+          muted
+          playsInline
+          preload="metadata"
+          onLoadedData={() => setLoaded(true)}
+          className={`h-full w-full object-cover transition-opacity duration-200 ${
+            loaded ? "opacity-100" : "opacity-0"
+          }`}
+        />
+      )}
+    </div>
+  );
+}
+
 export function RecentVideosModal(props: {
   open: boolean;
   currentId: string | null;
@@ -405,7 +461,7 @@ function RecentVideosModalBody({
         )}
 
         {!loading && !err && visibleRows.length > 0 && (
-          <div className="grid max-h-[65vh] grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3 md:grid-cols-4">
+          <div className="grid max-h-[65vh] grid-cols-3 gap-2 overflow-y-auto pr-1">
             {visibleRows.map((row, i) => {
               const isCurrent = row.id === currentId;
               const checked = selectedIds.includes(row.id);
@@ -493,7 +549,7 @@ function RecentVideosModalBody({
                       if (showActions || isRenaming) return;
                       onOpen(row);
                     }}
-                    className="relative h-full w-full text-left"
+                    className="absolute inset-0 h-full w-full text-left"
                     style={{ backgroundColor: preview.backgroundColor }}
                   >
                     {preview.mediaKind === "image" && preview.mediaUrl ? (
@@ -504,10 +560,15 @@ function RecentVideosModalBody({
                         loading="lazy"
                         className="h-full w-full object-cover transition-transform group-hover:scale-105"
                       />
+                    ) : preview.mediaKind === "video" && preview.mediaUrl ? (
+                      <LazyVideoThumb
+                        src={preview.mediaUrl}
+                        fallbackTitle={preview.headlineText}
+                      />
                     ) : (
-                      <div className="flex h-full w-full flex-col items-center justify-center p-3 text-center">
-                        <Film className="mb-1.5 h-6 w-6 text-amber-300/85" />
-                        <span className="line-clamp-3 text-[11px] font-semibold text-white/90">
+                      <div className="flex h-full w-full flex-col items-center justify-center p-2 text-center">
+                        <Film className="mb-1 h-5 w-5 text-amber-300/85" />
+                        <span className="line-clamp-3 text-[10px] font-semibold text-white/90">
                           {preview.headlineText}
                         </span>
                       </div>
